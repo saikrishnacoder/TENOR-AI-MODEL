@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Models{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Registry</div><h1>Open-weight models</h1></div>
+  <span class="small mono">default: {{ default_model }}</span>
+</div>
+<p class="muted">Licences are recorded per model; models not cleared for commercial use are flagged. Switching the served model is an environment setting (<code>AI_DEFAULT_MODEL</code>) so the registry never silently changes what production runs.</p>
+<div class="card scroll-x">
+  <table>
+    <thead><tr><th>Model</th><th>Family</th><th>Params</th><th>Licence</th><th>Commercial</th><th>Backend</th><th>Context</th><th>RAM</th><th></th></tr></thead>
+    <tbody>
+    {% for model in models %}
+      <tr>
+        <td>
+          <strong>{{ model.name }}</strong>
+          {% if model.is_default %}<span class="badge approved">default</span>{% endif %}
+          <div class="small mono muted">{{ model.hf_repo }}</div>
+        </td>
+        <td>{{ model.family }}</td>
+        <td class="mono">{{ model.params_label }}</td>
+        <td class="mono small">{{ model.license }}</td>
+        <td>{% if model.commercial_use %}<span class="badge succeeded">yes</span>{% else %}<span class="badge failed">review</span>{% endif %}</td>
+        <td class="mono small">{{ model.backend }}</td>
+        <td class="mono">{{ model.context_window }}</td>
+        <td class="mono">{{ model.ram_gb }} GB</td>
+        <td>
+          {% if not model.is_default %}
+          <form method="post" action="/api/models/{{ model.slug }}/activate/">
+            {% csrf_token %}
+            <button class="btn small" type="submit" formmethod="post">Mark default</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="9" class="muted">Registry empty. Run <code>python manage.py seed_platform</code>.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

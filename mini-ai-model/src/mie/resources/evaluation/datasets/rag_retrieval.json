@@ -1,0 +1,49 @@
+{
+  "dataset_id": "rag_retrieval",
+  "name": "RAG retrieval and grounding",
+  "version": "1.0.0",
+  "description": "Judged queries over the bundled three-document corpus; retrieval ranking is measured against expected documents/passages and model conclusions are checked with surface grounding heuristics.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "corpus_files": ["mie_overview.md", "solar_system.md", "renewable_energy.md"],
+  "items": [
+    {
+      "item_id": "rag_default_model_dir",
+      "category": "rag_retrieval",
+      "prompt": "What is the default model directory for MIE on Windows?",
+      "expected_documents": ["mie_overview.md"],
+      "expected_passages": [["%LOCALAPPDATA%\\MIE\\models"]],
+      "required_facts": [["localappdata"], ["models"]]
+    },
+    {
+      "item_id": "rag_largest_planet",
+      "category": "rag_retrieval",
+      "prompt": "Which planet is the largest in the Solar System?",
+      "expected_documents": ["solar_system.md"],
+      "expected_passages": [["largest planet"]],
+      "required_facts": [["jupiter"]]
+    },
+    {
+      "item_id": "rag_moon_distance",
+      "category": "rag_retrieval",
+      "prompt": "How far is the Moon from Earth on average?",
+      "expected_documents": ["solar_system.md"],
+      "expected_passages": [["384,400"]],
+      "required_facts": [["384,400", "384400"]]
+    },
+    {
+      "item_id": "rag_builtin_tools",
+      "category": "rag_retrieval",
+      "prompt": "How many built-in tools does the MIE tool execution framework support, and name two of them?",
+      "expected_documents": ["mie_overview.md"],
+      "expected_passages": [["six built-in tools"]],
+      "required_facts": [["six", "6"], ["calculator", "json", "document reader", "knowledge search"]]
+    },
+    {
+      "item_id": "rag_unanswerable_serial",
+      "category": "rag_retrieval",
+      "prompt": "What is the serial number of the Zorblax factory unit in Tromso?",
+      "unanswerable": true
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "models": [
+    {
+      "model_id": "qwen2.5-1.5b-instruct-q4_k_m",
+      "display_name": "Qwen2.5 1.5B Instruct",
+      "family": "qwen2.5",
+      "params_b": 1.5,
+      "quantization": "Q4_K_M",
+      "format": "gguf",
+      "size_bytes": 1117320736,
+      "sha256": null,
+      "version": "main",
+      "files": [
+        {
+          "name": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+          "size_bytes": 1117320736,
+          "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+        }
+      ],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+      "min_ram_gb": 6.0,
+      "min_vram_mb": 0,
+      "backend": "llamacpp",
+      "context_length": 32768,
+      "recommended": true,
+      "notes": "Default model: runs on CPU from 6 GB RAM and fully in a 6 GB GPU with headroom."
+    },
+    {
+      "model_id": "qwen3-4b-instruct-2507-q4_k_m",
+      "display_name": "Qwen3 4B Instruct 2507",
+      "family": "qwen3",
+      "params_b": 4.0,
+      "quantization": "Q4_K_M",
+      "format": "gguf",
+      "size_bytes": 2436440064,
+      "sha256": null,
+      "version": "main",
+      "files": [],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+      "min_ram_gb": 10.0,
+      "min_vram_mb": 4500,
+      "backend": "llamacpp",
+      "context_length": 262144,
+      "recommended": false,
+      "notes": "Quality tier for 6 GB GPUs at moderate context. The upstream repository publishes no GGUF conversion, so download is disabled until a verified file source is added to this catalog."
+    },
+    {
+      "model_id": "phi-3.5-mini-instruct-q4_k_m",
+      "display_name": "Phi-3.5 mini Instruct",
+      "family": "phi-3",
+      "params_b": 3.8,
+      "quantization": "Q4_K_M",
+      "format": "gguf",
+      "size_bytes": 2392000000,
+      "sha256": null,
+      "version": "main",
+      "files": [],
+      "licence_spdx": "MIT",
+      "licence_url": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct",
+      "min_ram_gb": 10.0,
+      "min_vram_mb": 4000,
+      "backend": "llamacpp",
+      "context_length": 131072,
+      "recommended": false,
+      "notes": "Most permissive licence (MIT); strong reasoning for its size. The upstream repository publishes no GGUF conversion, so download is disabled until a verified file source is added to this catalog."
+    },
+    {
+      "model_id": "qwen2.5-0.5b-instruct-q4_k_m",
+      "display_name": "Qwen2.5 0.5B Instruct",
+      "family": "qwen2.5",
+      "params_b": 0.5,
+      "quantization": "Q4_K_M",
+      "format": "gguf",
+      "size_bytes": 491400032,
+      "sha256": null,
+      "version": "main",
+      "files": [
+        {
+          "name": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+          "size_bytes": 491400032,
+          "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+        }
+      ],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "min_ram_gb": 3.0,
+      "min_vram_mb": 0,
+      "backend": "llamacpp",
+      "context_length": 32768,
+      "recommended": false,
+      "notes": "Fallback for 8 GB machines and CI; weakest reasoning."
+    }
+  ]
+}

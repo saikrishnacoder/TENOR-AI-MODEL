@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Run #{{ run.id }}{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div class="kicker">Run #{{ run.id }}</div>
+    <h1 style="font-size:var(--step-3);max-width:70ch">{{ run.objective }}</h1>
+  </div>
+  <span class="badge {{ run.status }}" id="run-status">{{ run.get_status_display }}</span>
+</div>
+
+<div class="grid stats" style="margin-bottom:var(--space-4)">
+  <div class="stat"><div class="label">Steps</div><div class="value">{{ steps|length }}</div></div>
+  <div class="stat"><div class="label">Tokens</div><div class="value">{{ run.prompt_tokens|add:run.completion_tokens }}</div></div>
+  <div class="stat"><div class="label">Model</div><div class="value" style="font-size:var(--step-1)">{{ run.model|truncatechars:26 }}</div></div>
+  <div class="stat"><div class="label">Attempt</div><div class="value">{{ run.attempts }}/{{ run.max_attempts }}</div></div>
+</div>
+
+{% if pending_approval %}
+<div class="card approval">
+  <h2 style="font-size:var(--step-2)">Approval required</h2>
+  <p>{{ pending_approval.reason }}</p>
+  <p class="small muted">Tool arguments are stored on tool call #{{ pending_approval.tool_call_id }}. Nothing runs until you decide.</p>
+  <form method="post" action="{% url 'dashboard:approval_decide' pending_approval.id %}" class="stack">
+    {% csrf_token %}
+    <label for="note">Note (optional)</label>
+    <input id="note" type="text" name="note" placeholder="Why you approved or rejected this">
+    <div class="inline-actions">
+      <button class="btn primary" name="decision" value="approve" type="submit">Approve and continue</button>
+      <button class="btn danger" name="decision" value="reject" type="submit">Reject</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<div class="split" style="margin-top:var(--space-4)">
+  <div>
+    <h2>Plan &amp; steps</h2>
+    {% for step in steps %}
+      <div class="step">
+        <div class="step-head">
+          <div class="step-title">
+            <span class="step-index">{{ step.index }}</span>
+            <strong>{{ step.title }}</strong>
+          </div>
+          <span class="badge {{ step.status }}">{{ step.get_status_display }}</span>
+        </div>
+        <div class="small muted" style="margin-top:6px">
+          agent <span class="mono">{{ step.agent_slug }}</span>
+          {% if step.tool %} · tool <span class="mono">{{ step.tool }}</span>{% endif %}
+          {% if step.retries %} · retries {{ step.retries }}{% endif %}
+        </div>
+        {% if step.input %}<p class="small" style="margin-top:8px">{{ step.input|truncatechars:240 }}</p>{% endif %}
+        {% if step.acceptance %}<p class="hint">Done when: {{ step.acceptance }}</p>{% endif %}
+        {% for call in step.tool_calls.all %}
+          <details style="margin-top:8px">
+            <summary class="small mono">{{ call.tool }} · {{ call.status }} · {{ call.duration_ms }}ms</summary>
+            <pre>{{ call.args }}</pre>
+            {% if call.result %}<pre>{{ call.result|truncatechars:2000 }}</pre>{% endif %}
+            {% if call.error %}<pre style="border-color:rgba(248,113,113,.4)">{{ call.error }}</pre>{% endif %}
+          </details>
+        {% endfor %}
+        {% if step.output %}<details style="margin-top:6px"><summary class="small">Output</summary><pre>{{ step.output|truncatechars:3000 }}</pre></details>{% endif %}
+      </div>
+    {% empty %}
+      <p class="muted">Planning has not completed yet.</p>
+    {% endfor %}
+
+    {% if run.result %}
+      <div class="card" style="margin-top:var(--space-4)">
+        <h2 style="font-size:var(--step-2)">Delivered result</h2>
+        <pre>{{ run.result }}</pre>
+      </div>
+    {% endif %}
+    {% if run.error %}
+      <div class="card" style="margin-top:var(--space-4);border-color:rgba(248,113,113,.4)">
+        <h2 style="font-size:var(--step-2)">Error</h2>
+        <pre>{{ run.error }}</pre>
+      </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Live timeline</h2>
+      <ul class="timeline" id="events">
+        {% for event in events %}
+          <li>
+            <div class="when">{{ event.created_at|date:"H:i:s" }}</div>
+            <div class="mono small">{{ event.event_type }}</div>
+            {% if event.payload %}<div class="hint">{{ event.payload|truncatechars:140 }}</div>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Artifacts</h2>
+      {% for artifact in artifacts %}
+        <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
+          <span class="mono small">{{ artifact.relative_path }}</span>
+          <span class="small muted">{{ artifact.size }} B</span>
+        </div>
+      {% empty %}
+        <p class="muted small">No files produced yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var statusEl = document.getElementById("run-status");
+  var list = document.getElementById("events");
+  var scheme = location.protocol === "https:" ? "wss" : "ws";
+  try {
+    var socket = new WebSocket(scheme + "://" + location.host + "/ws/runs/{{ run.id }}/");
+    socket.onmessage = function (message) {
+      var data = JSON.parse(message.data);
+      if (data.event_type === "connected") return;
+      var item = document.createElement("li");
+      var when = new Date().toLocaleTimeString();
+      item.innerHTML = '<div class="when">' + when + '</div><div class="mono small"></div><div class="hint"></div>';
+      item.querySelector(".mono").textContent = data.event_type;
+      item.querySelector(".hint").textContent = JSON.stringify(data.payload || {}).slice(0, 160);
+      list.appendChild(item);
+      if (["run_succeeded", "run_failed", "approval_required", "run_resumed"].indexOf(data.event_type) !== -1) {
+        setTimeout(function () { location.reload(); }, 700);
+      }
+    };
+  } catch (error) { /* polling fallback: reload shows the truth */ }
+  if (statusEl && ["running", "planning", "queued"].indexOf("{{ run.status }}") !== -1) {
+    setTimeout(function () { location.reload(); }, 15000);
+  }
+})();
+</script>
+{% endblock %}

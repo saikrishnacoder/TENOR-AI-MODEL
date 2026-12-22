@@ -1,0 +1,49 @@
+{
+  "base_models": [
+    {
+      "model_id": "mie-tiny-lm-v1",
+      "display_name": "MIE Tiny LoRA Demonstrator",
+      "model_family": "tiny-character-bigram",
+      "backend": "tiny_lora",
+      "params_b": 0.01,
+      "context_length": 512,
+      "techniques": ["lora"],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "source_url": "Built into the MIE package",
+      "repo_id": null,
+      "notes": "Frozen uniform character-bigram prior with a trainable low-rank adapter. Pure-Python CPU demonstrator for pipeline verification, not a language model.",
+      "builtin": true
+    },
+    {
+      "model_id": "hf-qwen2.5-0.5b-instruct",
+      "display_name": "Qwen2.5 0.5B Instruct (Hugging Face)",
+      "model_family": "qwen2.5",
+      "backend": "hf_peft",
+      "params_b": 0.5,
+      "context_length": 32768,
+      "techniques": ["lora", "qlora"],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct",
+      "repo_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "notes": "Small instruction-tuned base. Requires the optional [training] extra and a CUDA GPU; weights are downloaded on first explicit start.",
+      "builtin": false
+    },
+    {
+      "model_id": "hf-qwen2.5-1.5b-instruct",
+      "display_name": "Qwen2.5 1.5B Instruct (Hugging Face)",
+      "model_family": "qwen2.5",
+      "backend": "hf_peft",
+      "params_b": 1.5,
+      "context_length": 32768,
+      "techniques": ["lora", "qlora"],
+      "licence_spdx": "Apache-2.0",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE",
+      "source_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct",
+      "repo_id": "Qwen/Qwen2.5-1.5B-Instruct",
+      "notes": "Larger instruction-tuned base. QLoRA is strongly recommended on consumer GPUs; weights are downloaded on first explicit start.",
+      "builtin": false
+    }
+  ]
+}

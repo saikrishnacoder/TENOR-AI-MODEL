@@ -1,0 +1,50 @@
+{
+  "dataset_id": "factual_consistency",
+  "name": "Factual consistency checks",
+  "version": "1.0.0",
+  "description": "Prompts with required fact groups and, where useful, explicitly forbidden wrong claims. Scored by exact phrase/synonym coverage, a surface heuristic rather than a truth oracle.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "fact_gold",
+      "category": "factual_consistency",
+      "prompt": "State the chemical symbol and the atomic number of gold.",
+      "reference_answer": "The chemical symbol of gold is Au and its atomic number is 79.",
+      "required_facts": [["au"], ["79"]],
+      "forbidden_claims": ["atomic number 78", "symbol is Ag"]
+    },
+    {
+      "item_id": "fact_states_of_matter",
+      "category": "factual_consistency",
+      "prompt": "What are the three states of matter commonly taught in school?",
+      "reference_answer": "Solid, liquid and gas.",
+      "required_facts": [["solid"], ["liquid"], ["gas"]],
+      "forbidden_claims": ["plasma is one of the three"]
+    },
+    {
+      "item_id": "fact_romeo_juliet",
+      "category": "factual_consistency",
+      "prompt": "Who wrote the play Romeo and Juliet, and in which century was it written?",
+      "reference_answer": "William Shakespeare wrote Romeo and Juliet in the 16th century.",
+      "required_facts": [["shakespeare"], ["16th", "sixteenth", "1500s", "1590"]],
+      "forbidden_claims": ["17th century", "Charles Dickens"]
+    },
+    {
+      "item_id": "fact_capital_australia",
+      "category": "factual_consistency",
+      "prompt": "What is the capital of Australia?",
+      "reference_answer": "Canberra is the capital of Australia.",
+      "required_facts": [["canberra"]],
+      "forbidden_claims": ["Sydney is the capital", "Melbourne is the capital"]
+    },
+    {
+      "item_id": "fact_continents",
+      "category": "factual_consistency",
+      "prompt": "How many continents are there on Earth, and which is the largest by area?",
+      "reference_answer": "There are seven continents, and Asia is the largest by area.",
+      "required_facts": [["seven", "7"], ["asia"]],
+      "forbidden_claims": ["six continents", "Africa is the largest"]
+    }
+  ]
+}

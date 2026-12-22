@@ -1,0 +1,50 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Control room{% endblock %} · Autonomous Intelligence Platform</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f6a821'/><text x='16' y='22' font-family='monospace' font-size='16' text-anchor='middle' font-weight='700' fill='%231a1200'>AI</text></svg>">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">AI</div>
+      <div>
+        <div class="brand-name">Foundry</div>
+        <div class="brand-sub">Autonomy platform</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <a href="{% url 'dashboard:overview' %}" class="{% if nav == 'overview' %}active{% endif %}">Overview</a>
+      <a href="{% url 'dashboard:runs' %}" class="{% if nav == 'runs' %}active{% endif %}">Runs</a>
+      <a href="{% url 'dashboard:agents' %}" class="{% if nav == 'agents' %}active{% endif %}">Agents</a>
+      <a href="{% url 'dashboard:models' %}" class="{% if nav == 'models' %}active{% endif %}">Models</a>
+      <a href="{% url 'dashboard:knowledge' %}" class="{% if nav == 'knowledge' %}active{% endif %}">Knowledge</a>
+      <a href="{% url 'dashboard:memory' %}" class="{% if nav == 'memory' %}active{% endif %}">Memory</a>
+      <a href="{% url 'dashboard:training' %}" class="{% if nav == 'training' %}active{% endif %}">Training</a>
+      <a href="{% url 'dashboard:evals' %}" class="{% if nav == 'evals' %}active{% endif %}">Evaluations</a>
+      <a href="{% url 'dashboard:settings' %}" class="{% if nav == 'settings' %}active{% endif %}">Settings</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span>Signed in as {{ request.user.username|default:"guest" }}</span>
+      <a href="/api/" class="small">REST API</a>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+        <button class="btn small" type="submit">Sign out</button>
+      </form>
+    </div>
+  </aside>
+  <main class="main">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

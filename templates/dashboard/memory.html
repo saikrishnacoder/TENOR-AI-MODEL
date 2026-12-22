@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Memory{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Three-tier memory</div><h1>Memory</h1></div>
+  <form method="post" action="{% url 'dashboard:memory_prune' %}">{% csrf_token %}
+    <button class="btn small" type="submit">Prune retention</button>
+  </form>
+</div>
+
+<form method="get" class="inline-actions" style="margin-bottom:var(--space-4)">
+  <select name="scope" onchange="this.form.submit()" aria-label="Filter by scope">
+    <option value="">All scopes</option>
+    {% for value, label in scopes %}
+      <option value="{{ value }}" {% if scope == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <input type="text" name="q" value="{{ query }}" placeholder="Recall by meaning…" aria-label="Recall">
+  <button class="btn" type="submit">Recall</button>
+</form>
+
+{% if query %}
+<div class="card">
+  <h2 style="font-size:var(--step-2)">Recalled for “{{ query }}”</h2>
+  {% for memory in recalled %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--border)">
+      <span class="badge {{ memory.kind }}">{{ memory.kind }}</span>
+      <span class="mono small muted">{{ memory.score }}</span>
+      <p style="margin:6px 0 0">{{ memory.content|truncatechars:300 }}</p>
+    </div>
+  {% empty %}
+    <p class="muted">Nothing relevant recalled.</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:var(--space-4)">
+  <table class="compact">
+    <thead><tr><th>Scope</th><th>Kind</th><th>Content</th><th>Importance</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td><span class="badge {{ item.scope }}">{{ item.scope }}</span></td>
+        <td class="mono small">{{ item.kind }}</td>
+        <td>{{ item.content|truncatechars:110 }}</td>
+        <td class="mono">{{ item.importance }}</td>
+        <td class="mono small">{{ item.created_at|date:"m-d H:i" }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5" class="muted">No memories stored.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: aiplatform
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CPU torch and dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: System check
+        run: python manage.py check
+      - name: Tests (SQLite)
+        run: >
+          python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory
+          apps.training apps.evaluation apps.dashboard
+          --settings=aiplatform.test_settings
+      - name: Migrations and tests (PostgreSQL)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/aiplatform
+        run: |
+          python manage.py migrate --noinput
+          python manage.py check --database default
+          python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory \
+            apps.training apps.evaluation apps.dashboard \
+            --settings=aiplatform.test_settings

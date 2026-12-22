@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Runtime</div><h1>Settings</h1></div>
+  <span class="small muted">read-only: environment variables own these</span>
+</div>
+<div class="card">
+  <table>
+    <tbody>
+    {% for key, value in config.items %}
+      <tr><td style="width:240px" class="muted">{{ key }}</td><td class="mono small">{{ value }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card">
+  <h2 style="font-size:var(--step-2)">Backends</h2>
+  <p class="small muted">Set <code>AI_DEFAULT_BACKEND</code> to <code>transformers</code> (local weights), <code>ollama</code>, <code>openai_compatible</code> (llama.cpp or vLLM) or <code>scripted</code> (tests only, disabled outside DEBUG).</p>
+  <p class="small muted">GPU servers: same image, set <code>AI_DEFAULT_MODEL</code> to a larger open-weight model and mount the Hugging Face cache.</p>
+  <p class="small muted">API tokens: create one with <code>python manage.py drf_create_token &lt;username&gt;</code> and send <code>Authorization: Token …</code>.</p>
+</div>
+{% endblock %}

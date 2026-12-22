@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="mie-token" content="" />
+  <title>Mini AI Studio — MIE</title>
+  <meta name="description" content="Local control panel for the Mini Intelligence Engine (MIE) foundation." />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <div class="brand-text">
+          <strong>Mini AI Studio</strong>
+          <span>MIE · Phase 1</span>
+        </div>
+      </div>
+      <nav aria-label="Primary">
+        <ul class="nav">
+          <li><a href="#status" class="nav-link is-active" data-nav="status">System status</a></li>
+          <li><a href="#hardware" class="nav-link" data-nav="hardware">Hardware</a></li>
+          <li><a href="#models" class="nav-link" data-nav="models">Models</a></li>
+          <li><a href="#playground" class="nav-link" data-nav="playground">AI Playground</a></li>
+          <li><a href="/docs" class="nav-link" data-nav="docs">API docs</a></li>
+        </ul>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="conn" id="api-status" role="status">
+          <span class="dot" id="api-dot"></span>
+          <span id="api-status-text">Connecting…</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="page-head">
+        <div>
+          <h1>System overview</h1>
+          <p class="sub" id="app-sub">Mini Intelligence Engine · local foundation</p>
+        </div>
+        <button class="btn" id="refresh-btn" type="button">Refresh</button>
+      </header>
+
+      <section id="status" class="panel" aria-labelledby="status-h">
+        <h2 id="status-h">System status</h2>
+        <div class="stat-row" id="status-stats">
+          <div class="stat skeleton"><span class="stat-label">Overall</span><span class="stat-value" data-field="overall">—</span></div>
+          <div class="stat skeleton"><span class="stat-label">Environment</span><span class="stat-value" data-field="environment">—</span></div>
+          <div class="stat skeleton"><span class="stat-label">Version</span><span class="stat-value" data-field="version">—</span></div>
+          <div class="stat skeleton"><span class="stat-label">Uptime</span><span class="stat-value" data-field="uptime">—</span></div>
+        </div>
+        <ul class="checks" id="health-checks" aria-live="polite"></ul>
+        <p class="error" id="status-error" hidden></p>
+      </section>
+
+      <section id="hardware" class="panel" aria-labelledby="hardware-h">
+        <h2 id="hardware-h">Hardware</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Processor &amp; memory</h3>
+            <dl class="kv" id="hw-cpu">
+              <div><dt>CPU</dt><dd data-field="cpu">—</dd></div>
+              <div><dt>Logical cores</dt><dd data-field="cores">—</dd></div>
+              <div><dt>RAM total</dt><dd data-field="ram">—</dd></div>
+              <div><dt>RAM available</dt><dd data-field="ram-avail">—</dd></div>
+              <div><dt>RAM used</dt><dd data-field="ram-used">—</dd></div>
+            </dl>
+            <div class="meter" role="img" aria-label="RAM usage">
+              <div class="meter-fill" id="ram-meter"></div>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Storage &amp; tooling</h3>
+            <dl class="kv">
+              <div><dt>Data disk</dt><dd data-field="disk-path">—</dd></div>
+              <div><dt>Free space</dt><dd data-field="disk-free">—</dd></div>
+              <div><dt>Python</dt><dd data-field="python">—</dd></div>
+              <div><dt>Git</dt><dd data-field="git">—</dd></div>
+              <div><dt>PyTorch</dt><dd data-field="torch">—</dd></div>
+            </dl>
+            <div class="meter" role="img" aria-label="Disk usage">
+              <div class="meter-fill" id="disk-meter"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card gpu-card" id="gpu-card">
+          <h3>GPU</h3>
+          <p class="gpu-reason" id="gpu-reason" hidden></p>
+          <div id="gpu-body" hidden>
+            <div class="gpu-head">
+              <span class="gpu-name" data-field="gpu-name">—</span>
+              <span class="chip" data-field="cuda">CUDA —</span>
+            </div>
+            <dl class="kv">
+              <div><dt>VRAM total</dt><dd data-field="vram-total">—</dd></div>
+              <div><dt>VRAM used</dt><dd data-field="vram-used">—</dd></div>
+              <div><dt>Driver</dt><dd data-field="driver">—</dd></div>
+              <div><dt>Temperature</dt><dd data-field="temp">—</dd></div>
+              <div><dt>Utilization</dt><dd data-field="util">—</dd></div>
+            </dl>
+            <div class="meter" role="img" aria-label="VRAM usage">
+              <div class="meter-fill" id="vram-meter"></div>
+            </div>
+          </div>
+        </div>
+        <p class="error" id="hardware-error" hidden></p>
+      </section>
+
+      <section id="models" class="panel" aria-labelledby="models-h">
+        <div class="panel-head">
+          <div>
+            <h2 id="models-h">Models</h2>
+            <p class="sub" id="models-dir">Model directory: —</p>
+          </div>
+          <button class="btn btn-sm" id="models-refresh" type="button">Rescan disk</button>
+        </div>
+
+        <dl class="storage-strip" aria-label="Model storage">
+          <div><dt>On disk</dt><dd data-field="storage-used">—</dd></div>
+          <div><dt>Partial</dt><dd data-field="storage-partial">—</dd></div>
+          <div><dt>Free</dt><dd data-field="storage-free">—</dd></div>
+          <div><dt>Untracked</dt><dd data-field="storage-untracked">—</dd></div>
+        </dl>
+
+        <div class="model-list" id="model-list" aria-live="polite">
+          <p class="muted model-loading" id="model-loading">Reading the model registry…</p>
+        </div>
+        <p class="empty" id="models-empty" hidden></p>
+        <p class="error" id="models-error" hidden></p>
+        <p class="hint" id="models-hint">
+          Downloads start only when you ask. Files are stored under the model directory and
+          verified against the catalog checksum where the source publishes one.
+        </p>
+        <p class="hint" id="models-scan" hidden></p>
+      </section>
+
+      <section id="playground" class="panel" aria-labelledby="playground-h">
+        <h2 id="playground-h">AI Playground</h2>
+        <div class="placeholder">
+          <span class="chip chip-warn">Not yet implemented</span>
+          <p>
+            The Playground will run prompts against models registered on this machine.
+            It stays disabled until the Phase 2 inference runtime is wired in — no
+            placeholder responses are generated.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="js/main.js" defer></script>
+</body>
+</html>

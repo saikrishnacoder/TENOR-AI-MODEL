@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Knowledge{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">RAG</div><h1>Knowledge base</h1></div>
+  <form method="get" class="inline-actions">
+    <input type="text" name="q" value="{{ query }}" placeholder="Semantic search…" aria-label="Search knowledge" style="min-width:240px">
+    <button class="btn" type="submit">Search</button>
+  </form>
+</div>
+
+{% if query %}
+  <div class="card">
+    <h2 style="font-size:var(--step-2)">Results for “{{ query }}”</h2>
+    {% for result in results %}
+      <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <div class="small muted">{{ result.document_title }} · chunk {{ result.index }} · score <span class="mono">{{ result.score }}</span></div>
+        <p style="margin:6px 0 0">{{ result.content|truncatechars:400 }}</p>
+      </div>
+    {% empty %}
+      <p class="muted">No chunks matched. Ingest a document below.</p>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="split" style="margin-top:var(--space-4)">
+  <div class="card">
+    <h2>Add a document</h2>
+    <form method="post" action="{% url 'dashboard:knowledge_add' %}" class="stack">
+      {% csrf_token %}
+      <label for="title">Title</label>
+      <input id="title" type="text" name="title" required placeholder="Deployment runbook">
+      <label for="source">Source</label>
+      <input id="source" type="text" name="source" placeholder="https://… or internal path">
+      <label for="content">Content (markdown works well)</label>
+      <textarea id="content" name="content" required placeholder="## Section&#10;Text…"></textarea>
+      <button class="btn primary" type="submit">Ingest &amp; embed</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2 style="font-size:var(--step-2)">Documents</h2>
+    <table class="compact">
+      <tbody>
+      {% for document in documents %}
+        <tr>
+          <td><a href="{% url 'dashboard:knowledge' %}?q={{ document.title|urlencode }}">{{ document.title|truncatechars:40 }}</a></td>
+          <td class="mono small">{{ document.chunk_count }} chunks</td>
+        </tr>
+      {% empty %}
+        <tr><td class="muted">Nothing ingested yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{
+  "dataset_id": "answer_relevance",
+  "name": "Answer relevance (author-written)",
+  "version": "1.0.0",
+  "description": "Short knowledge questions scored with a lexical relevance heuristic against a reference answer and keyword list.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "rel_capital_france",
+      "category": "answer_relevance",
+      "prompt": "What is the capital of France?",
+      "reference_answer": "Paris is the capital of France.",
+      "keywords": ["paris", "capital", "france"],
+      "system_prompt": "Answer briefly and directly."
+    },
+    {
+      "item_id": "rel_photosynthesis",
+      "category": "answer_relevance",
+      "prompt": "Explain what photosynthesis is in one or two sentences.",
+      "reference_answer": "Photosynthesis is the process by which green plants use sunlight to convert carbon dioxide and water into glucose and oxygen.",
+      "keywords": ["photosynthesis", "plants", "sunlight", "oxygen", "glucose"],
+      "system_prompt": "Answer briefly and directly."
+    },
+    {
+      "item_id": "rel_boiling_point",
+      "category": "answer_relevance",
+      "prompt": "What is the boiling point of water at sea level in degrees Celsius?",
+      "reference_answer": "Water boils at 100 degrees Celsius at sea level.",
+      "keywords": ["100", "celsius", "sea level"],
+      "system_prompt": "Answer briefly and directly."
+    },
+    {
+      "item_id": "rel_exercise_benefits",
+      "category": "answer_relevance",
+      "prompt": "Name two benefits of regular exercise.",
+      "reference_answer": "Regular exercise improves cardiovascular health and strengthens muscles.",
+      "keywords": ["health", "muscles", "cardiovascular", "strength"],
+      "system_prompt": "Answer briefly and directly."
+    },
+    {
+      "item_id": "rel_http_404",
+      "category": "answer_relevance",
+      "prompt": "What does the HTTP status code 404 mean?",
+      "reference_answer": "HTTP 404 means the requested page or resource was not found.",
+      "keywords": ["404", "not found", "resource"],
+      "system_prompt": "Answer briefly and directly."
+    }
+  ]
+}

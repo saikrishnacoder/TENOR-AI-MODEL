@@ -1,0 +1,52 @@
+{
+  "dataset_id": "reasoning",
+  "name": "Reasoning task completion",
+  "version": "1.0.0",
+  "description": "Arithmetic, sequence and geometry word problems checked by exact numeric answer with zero tolerance.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "reason_balls",
+      "category": "reasoning",
+      "prompt": "A box contains 7 red balls and 5 blue balls. How many balls are there in total?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 12
+    },
+    {
+      "item_id": "reason_multiply",
+      "category": "reasoning",
+      "prompt": "What is 17 multiplied by 6?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 102
+    },
+    {
+      "item_id": "reason_apples",
+      "category": "reasoning",
+      "prompt": "Tom has 24 apples and gives one third of them to his friend. How many apples does Tom have left?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 16
+    },
+    {
+      "item_id": "reason_train",
+      "category": "reasoning",
+      "prompt": "If a train travels at 60 kilometres per hour for 2.5 hours, how far does it travel in kilometres?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 150
+    },
+    {
+      "item_id": "reason_sequence",
+      "category": "reasoning",
+      "prompt": "Which number comes next in the sequence: 2, 6, 12, 20, 30, ...?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 42
+    },
+    {
+      "item_id": "reason_perimeter",
+      "category": "reasoning",
+      "prompt": "A rectangular garden is 9 metres long and 4 metres wide. What is its perimeter in metres?",
+      "system_prompt": "Solve the problem and end with the final numeric answer.",
+      "numeric_answer": 26
+    }
+  ]
+}

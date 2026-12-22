@@ -1,0 +1,40 @@
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+test_tmp/
+.pytest_tmp/
+
+# --- Environment and secrets ------------------------------------------------
+.env
+.env.local
+.env.*.local
+
+# --- Data: databases, model weights, datasets, scratch ----------------------
+data/
+*.db
+*.sqlite3
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.onnx
+
+# --- Frontend build output --------------------------------------------------
+frontend/assets/dist/
+node_modules/
+
+# --- OS / editor ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# --- Packaging --------------------------------------------------------------
+dist/
+build/
+*.whl
+*.spec

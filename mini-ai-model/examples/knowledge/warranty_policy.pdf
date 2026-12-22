@@ -1,0 +1,46 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 477 >>
+stream
+BT
+/F1 12 Tf
+72 720 Td
+(Hardware Warranty Policy) Tj
+0 -22 Td
+(Standard hardware products carry a 24-month limited warranty from the delivery date.) Tj
+0 -22 Td
+(The Industrial Sensor Kit carries a 36-month warranty.) Tj
+0 -22 Td
+(Warranty claims must be submitted within 30 days of discovering a defect.) Tj
+0 -22 Td
+(Accidental liquid damage is not covered by the standard warranty.) Tj
+0 -22 Td
+(Extended warranty coverage can be purchased within 60 days of delivery.) Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+839
+%%EOF

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<h1>Sign in</h1>
+<p class="muted">Use the account created by <code>python manage.py createsuperuser</code>.</p>
+<form method="post" class="card stack" style="max-width:420px">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="btn primary" type="submit">Sign in</button>
+</form>
+{% endblock %}

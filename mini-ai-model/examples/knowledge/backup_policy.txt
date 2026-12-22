@@ -1,0 +1,7 @@
+MIE Operations Backup Policy
+
+Backups are taken automatically every six hours. Each backup is encrypted with AES-256 before it leaves the workstation.
+
+Backups are retained for 30 days. After 30 days the oldest backup is deleted automatically. A manual backup can be requested at any time by the workstation owner and does not change the retention period.
+
+Restore drills are performed on the first Monday of each month. The security lead approves any restore that copies data to a replacement workstation.

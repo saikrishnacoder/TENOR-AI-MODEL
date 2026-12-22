@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Evaluations{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Quality gates</div><h1>Evaluations</h1></div>
+</div>
+<p class="muted">Benchmark cases check exact expected content, citation of retrieved sources (hallucination guard) and latency. A suite marked as a regression gate must pass completely before a model version is promoted.</p>
+
+<div class="grid two">
+  {% for suite in suites %}
+    <div class="card">
+      <div class="step-head">
+        <h2 style="font-size:var(--step-2);margin:0">{{ suite.name }}</h2>
+        {% if suite.is_regression_gate %}<span class="badge pending">regression gate</span>{% endif %}
+      </div>
+      <p class="muted small">{{ suite.description|default:"No description." }}</p>
+      <p class="small">{{ suite.cases.count }} cases</p>
+      <form method="post" action="{% url 'dashboard:eval_run' suite.id %}">
+        {% csrf_token %}
+        <button class="btn small" type="submit" {% if not suite.cases.count %}disabled{% endif %}>Run suite</button>
+      </form>
+      {% for run in suite.runs.all|slice:":3" %}
+        <div class="small" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">
+          <span class="badge {{ run.status }}">{{ run.status }}</span>
+          <span class="mono">pass {{ run.metrics.passed|default:0 }}/{{ run.metrics.cases|default:0 }}</span>
+          · latency <span class="mono">{{ run.metrics.avg_latency_ms|default:0 }}ms</span>
+        </div>
+      {% endfor %}
+    </div>
+  {% empty %}
+    <div class="card"><p class="muted">No suites. Run <code>python manage.py seed_platform</code> to load the starter benchmark.</p></div>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-top:var(--space-4)">
+  <h2 style="font-size:var(--step-2)">Recent evaluation runs</h2>
+  <div class="scroll-x">
+    <table class="compact">
+      <thead><tr><th>Suite</th><th>Status</th><th>Pass rate</th><th>Latency</th><th>Tokens</th><th>When</th></tr></thead>
+      <tbody>
+      {% for run in runs %}
+        <tr>
+          <td>{{ run.suite.name }}</td>
+          <td><span class="badge {{ run.status }}">{{ run.status }}</span></td>
+          <td class="mono">{{ run.metrics.pass_rate|default:0 }}</td>
+          <td class="mono">{{ run.metrics.avg_latency_ms|default:0 }}ms</td>
+          <td class="mono">{{ run.metrics.tokens|default:0 }}</td>
+          <td class="mono small">{{ run.created_at|date:"m-d H:i" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="muted">No evaluation runs yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

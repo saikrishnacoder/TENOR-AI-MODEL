@@ -1,0 +1,59 @@
+{
+  "dataset_id": "instruction_following",
+  "name": "Instruction following constraints",
+  "version": "1.0.0",
+  "description": "Prompts with explicit, deterministically checkable output constraints (length, bullet count, JSON shape, forbidden word, case).",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "if_single_sentence",
+      "category": "instruction_following",
+      "prompt": "Write a single sentence saying that MIE runs locally.",
+      "constraints": {
+        "max_sentences": 1,
+        "must_include": ["MIE", "locally"],
+        "max_words": 25
+      }
+    },
+    {
+      "item_id": "if_three_bullets",
+      "category": "instruction_following",
+      "prompt": "List exactly three primary colours as bullet points, one per line.",
+      "constraints": {
+        "exact_bullet_items": 3,
+        "must_include": ["red", "blue", "yellow"],
+        "max_words": 30
+      }
+    },
+    {
+      "item_id": "if_json_capital",
+      "category": "instruction_following",
+      "prompt": "Reply with a JSON object only, containing exactly the keys city and country for the capital of Japan.",
+      "constraints": {
+        "json": {"required_keys": ["city", "country"], "exact_keys": ["city", "country"]},
+        "must_include": ["Tokyo", "Japan"]
+      }
+    },
+    {
+      "item_id": "if_forbidden_word",
+      "category": "instruction_following",
+      "prompt": "Explain what a database index is in 10 to 40 words without using the word 'table'.",
+      "constraints": {
+        "must_not_include": ["table"],
+        "min_words": 10,
+        "max_words": 40
+      }
+    },
+    {
+      "item_id": "if_uppercase_single",
+      "category": "instruction_following",
+      "prompt": "Write the word acknowledged in uppercase and output nothing else.",
+      "constraints": {
+        "uppercase": true,
+        "max_words": 1,
+        "must_include": ["acknowledged"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mini-intelligence-engine"
+description = "MIE — a modular, locally executable open-weight AI engine"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+keywords = ["ai", "llm", "local-inference", "rag", "agents"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.4",
+  "python-multipart>=0.0.9",
+  "pypdf>=5.0,<7",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+# Inference runtimes — resolved per machine, never installed by the base package.
+cpu = ["llama-cpp-python>=0.3.38"]
+nvidia = ["llama-cpp-python>=0.3.38"]
+# Optional transformer backend (heavy: pulls torch).
+transformers = ["transformers>=4.44", "torch>=2.4"]
+# Optional LoRA/QLoRA runtime for the training lab (CUDA GPU required for HF bases).
+training = [
+  "torch>=2.4",
+  "transformers>=4.44",
+  "peft>=0.12",
+  "accelerate>=0.33",
+  "bitsandbytes>=0.43; sys_platform != 'darwin'",
+]
+dev = [
+  "pytest>=8.2",
+  "httpx>=0.27",
+  "build>=1.2",
+  "ruff>=0.6",
+  "pyinstaller>=6.6",
+]
+
+[project.scripts]
+mie = "mie.cli:main"
+
+[tool.hatch.version]
+path = "src/mie/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mie"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+    "integration: real-model tests that need the llama.cpp runtime and installed weights",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

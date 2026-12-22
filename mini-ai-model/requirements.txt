@@ -1,0 +1,7 @@
+# Dependencies are defined in pyproject.toml.
+# This file exists for tools that expect requirements.txt.
+# Base install:      pip install -e .
+# Development:       pip install -e ".[dev]"
+# CPU inference:     pip install -e ".[cpu]"
+# NVIDIA inference:  pip install -e ".[nvidia]"
+-e .

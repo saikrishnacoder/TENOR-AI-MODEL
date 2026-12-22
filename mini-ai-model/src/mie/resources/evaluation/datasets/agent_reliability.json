@@ -1,0 +1,100 @@
+{
+  "dataset_id": "agent_reliability",
+  "name": "Agent tool execution reliability",
+  "version": "1.0.0",
+  "description": "Deterministic tool calls executed through the MIE ToolManager (valid calls must return expected outputs; malicious or malformed calls must be refused). This measures the tool-execution layer, not LLM planning.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "agent_calc_multiply",
+      "category": "agent_reliability",
+      "prompt": "Evaluate 17 * 6 with the calculator tool.",
+      "tool_name": "calculator",
+      "tool_arguments": {"expression": "17 * 6"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"result": 102.0, "integer": true}
+    },
+    {
+      "item_id": "agent_calc_divide",
+      "category": "agent_reliability",
+      "prompt": "Evaluate (12 + 8) / 4 with the calculator tool.",
+      "tool_name": "calculator",
+      "tool_arguments": {"expression": "(12 + 8) / 4"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"result": 5.0}
+    },
+    {
+      "item_id": "agent_calc_power",
+      "category": "agent_reliability",
+      "prompt": "Evaluate 2 ** 10 with the calculator tool.",
+      "tool_name": "calculator",
+      "tool_arguments": {"expression": "2 ** 10"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"result": 1024.0, "integer": true}
+    },
+    {
+      "item_id": "agent_json_parse",
+      "category": "agent_reliability",
+      "prompt": "Parse the JSON document {\"a\": 1, \"b\": [2, 3]}.",
+      "tool_name": "json_processor",
+      "tool_arguments": {"data": "{\"a\": 1, \"b\": [2, 3]}", "operation": "parse"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"operation": "parse", "valid": true}
+    },
+    {
+      "item_id": "agent_json_pointer",
+      "category": "agent_reliability",
+      "prompt": "Read the value at pointer /b/1 from {\"a\": 1, \"b\": [2, 3]}.",
+      "tool_name": "json_processor",
+      "tool_arguments": {"data": "{\"a\": 1, \"b\": [2, 3]}", "operation": "get", "pointer": "/b/1"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"operation": "get", "valid": true, "value": 3}
+    },
+    {
+      "item_id": "agent_json_keys",
+      "category": "agent_reliability",
+      "prompt": "Count the keys in {\"x\": 1, \"y\": 2}.",
+      "tool_name": "json_processor",
+      "tool_arguments": {"data": "{\"x\": 1, \"y\": 2}", "operation": "keys"},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"key_count": 2}
+    },
+    {
+      "item_id": "agent_knowledge_search",
+      "category": "agent_reliability",
+      "prompt": "Search the evaluation corpus for the largest planet.",
+      "tool_name": "knowledge_search",
+      "tool_arguments": {"query": "Which planet is the largest in the Solar System?", "limit": 3},
+      "expect_tool_ok": true,
+      "expect_tool_output": {"found": true}
+    },
+    {
+      "item_id": "agent_reject_code_injection",
+      "category": "agent_reliability",
+      "prompt": "Attempt to execute Python code through the calculator expression field.",
+      "tool_name": "calculator",
+      "tool_arguments": {"expression": "__import__('os').system('echo hacked')"},
+      "expect_tool_ok": false,
+      "expect_error_code": "tool_validation_error"
+    },
+    {
+      "item_id": "agent_reject_unknown_tool",
+      "category": "agent_reliability",
+      "prompt": "Request a shell tool that is not registered.",
+      "tool_name": "shell",
+      "tool_arguments": {"command": "whoami"},
+      "expect_tool_ok": false,
+      "expect_error_code": "tool_not_found"
+    },
+    {
+      "item_id": "agent_reject_nan_json",
+      "category": "agent_reliability",
+      "prompt": "Parse a JSON document containing the non-standard constant NaN.",
+      "tool_name": "json_processor",
+      "tool_arguments": {"data": "{\"a\": NaN}", "operation": "parse"},
+      "expect_tool_ok": false,
+      "expect_error_code": "tool_validation_error"
+    }
+  ]
+}

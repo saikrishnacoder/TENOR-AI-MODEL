@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Training{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Model development</div><h1>Datasets &amp; training</h1></div>
+</div>
+<p class="muted">Fine-tuning (LoRA/QLoRA) and from-scratch training run as separate processes, never inside the web worker. RAG is not training: knowledge lives in the Knowledge page.</p>
+
+<div class="split">
+  <div>
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Datasets</h2>
+      <div class="scroll-x">
+        <table class="compact">
+          <thead><tr><th>Name</th><th>Records</th><th>Status</th><th>Train / Val</th></tr></thead>
+          <tbody>
+          {% for dataset in datasets %}
+            <tr>
+              <td>{{ dataset.name }}</td>
+              <td class="mono">{{ dataset.records.count }}</td>
+              <td><span class="badge {{ dataset.status }}">{{ dataset.get_status_display }}</span></td>
+              <td class="mono small">{{ dataset.stats.train|default:0 }} / {{ dataset.stats.validation|default:0 }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="muted">No datasets yet.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Create a dataset from JSONL</h2>
+      <form method="post" action="{% url 'dashboard:dataset_create' %}" enctype="multipart/form-data" class="stack">
+        {% csrf_token %}
+        <label for="name">Name</label>
+        <input id="name" type="text" name="name" required placeholder="support-qa-v1">
+        <label for="file">JSONL file</label>
+        <input id="file" type="file" name="file" accept=".jsonl,.json,.txt">
+        <label for="jsonl">…or paste JSONL</label>
+        <textarea id="jsonl" name="jsonl" placeholder='{"instruction": "Summarise the policy", "output": "…"}'></textarea>
+        <p class="hint">Rows are cleaned, deduplicated and split 90/10 automatically. Accepted shapes: instruction/output, prompt/completion, messages[] or question/answer.</p>
+        <button class="btn primary" type="submit">Import dataset</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Start a training job</h2>
+      {% if datasets %}
+      <form method="post" action="{% url 'dashboard:training_create' %}" class="stack">
+        {% csrf_token %}
+        <label for="dataset">Dataset</label>
+        <select id="dataset" name="dataset">
+          {% for dataset in datasets %}<option value="{{ dataset.pk }}">{{ dataset.name }} ({{ dataset.records.count }} records)</option>{% endfor %}
+        </select>
+        <label for="method">Method</label>
+        <select id="method" name="method">
+          {% for value, label in methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+        <label for="base_model_name">Base model</label>
+        <input id="base_model_name" type="text" name="base_model_name" value="Qwen/Qwen2.5-0.5B-Instruct">
+        <button class="btn primary" type="submit">Queue job</button>
+        <p class="hint">Dry run validates the dataset and prints the exact training command. Tiny-from-scratch trains a small LM on CPU in under a minute.</p>
+      </form>
+      {% else %}
+        <p class="muted">Create a dataset first.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:var(--step-2)">Jobs</h2>
+    {% for job in jobs %}
+      <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <div class="step-head">
+          <strong>{{ job.name }}</strong>
+          <span class="badge {{ job.status }}">{{ job.get_status_display }}</span>
+        </div>
+        <div class="small muted mono">{{ job.method }} · {{ job.dataset.name }}</div>
+        {% if job.metrics %}<pre style="margin-top:8px">{{ job.metrics }}</pre>{% endif %}
+        {% if job.error %}<div class="small" style="color:var(--bad)">{{ job.error }}</div>{% endif %}
+        {% if job.log %}<details><summary class="small">Log</summary><pre>{{ job.log|truncatechars:3000 }}</pre></details>{% endif %}
+      </div>
+    {% empty %}
+      <p class="muted small">No jobs yet.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

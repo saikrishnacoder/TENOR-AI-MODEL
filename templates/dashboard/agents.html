@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Agents{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="kicker">Multi-agent system</div><h1>Agents</h1></div>
+  <span class="small muted">{{ agents|length }} roles</span>
+</div>
+<div class="grid two">
+  {% for agent in agents %}
+    <div class="card">
+      <div class="step-head">
+        <h2 style="font-size:var(--step-2);margin:0">{{ agent.name }}</h2>
+        <span class="badge {% if agent.is_active %}approved{% else %}failed{% endif %}">
+          {% if agent.is_active %}active{% else %}inactive{% endif %}
+        </span>
+      </div>
+      <p class="muted small">{{ agent.role }}</p>
+      <div class="small"><span class="mono">{{ agent.slug }}</span> · steps executed: <span class="mono">{{ agent.slug|default:"0" }}</span></div>
+      <p class="hint" style="margin-top:8px">Tools: {{ agent.allowed_tools|join:", "|default:"all safe tools" }}</p>
+      <details style="margin-top:8px"><summary class="small">System prompt</summary><pre>{{ agent.system_prompt }}</pre></details>
+    </div>
+  {% empty %}
+    <div class="card"><p class="muted">No agents seeded yet. Run <code>python manage.py seed_platform</code>.</p></div>
+  {% endfor %}
+</div>
+{% endblock %}

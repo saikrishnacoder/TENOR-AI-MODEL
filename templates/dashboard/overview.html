@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div class="kicker">Control room</div>
+    <h1>Autonomous operations</h1>
+  </div>
+  <div class="small mono">{{ backend }} · {{ model_name }}</div>
+</div>
+
+<div class="grid stats">
+  <div class="stat"><div class="label">Runs</div><div class="value">{{ stats.total }}</div></div>
+  <div class="stat"><div class="label">Success rate</div><div class="value">{{ success_rate }}%</div></div>
+  <div class="stat"><div class="label">Awaiting approval</div><div class="value">{{ stats.awaiting }}</div></div>
+  <div class="stat"><div class="label">Tokens used</div><div class="value">{{ stats.tokens }}</div></div>
+  <div class="stat"><div class="label">Knowledge docs</div><div class="value">{{ stats.documents }}</div></div>
+  <div class="stat"><div class="label">Memories</div><div class="value">{{ stats.memories }}</div></div>
+</div>
+
+<div class="split" style="margin-top:var(--space-5)">
+  <div>
+    <div class="card">
+      <h2>Start a run</h2>
+      <p class="muted small">The orchestrator plans, delegates to specialist agents, uses sandboxed tools and asks before anything risky.</p>
+      <form method="post" action="{% url 'dashboard:run_create' %}" class="stack">
+        {% csrf_token %}
+        <label for="objective">Objective</label>
+        <textarea id="objective" name="objective" required minlength="8"
+          placeholder="Write a Python script that computes monthly revenue from sales.csv and save a report.md with the totals">Write a Python script that computes the first 20 Fibonacci numbers and saves them to fibonacci.txt, then run it to verify.</textarea>
+        <div class="inline-actions">
+          <button class="btn primary" type="submit">Run autonomously</button>
+          <span class="hint">Files land in the run workspace; risky tools pause for your approval.</span>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="step-head" style="margin-bottom:var(--space-3)">
+        <h2 style="margin:0">Recent runs</h2>
+        <a href="{% url 'dashboard:runs' %}" class="small">All runs</a>
+      </div>
+      {% if recent_runs %}
+      <div class="scroll-x">
+        <table>
+          <thead><tr><th>ID</th><th>Objective</th><th>Status</th><th>Tokens</th><th>Started</th></tr></thead>
+          <tbody>
+          {% for run in recent_runs %}
+            <tr>
+              <td class="mono"><a href="{% url 'dashboard:run_detail' run.id %}">#{{ run.id }}</a></td>
+              <td>{{ run.objective|truncatechars:70 }}</td>
+              <td><span class="badge {{ run.status }}">{{ run.get_status_display }}</span></td>
+              <td class="mono">{{ run.prompt_tokens|add:run.completion_tokens }}</td>
+              <td class="mono small">{{ run.created_at|date:"H:i" }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <p class="muted">No runs yet. Start one above — the first run is the proof the whole loop works.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Needs you</h2>
+      {% if pending_approvals %}
+        <ul class="timeline">
+        {% for approval in pending_approvals %}
+          <li class="warn">
+            <div><a href="{% url 'dashboard:run_detail' approval.run_id %}">Run #{{ approval.run_id }}</a> · {{ approval.tool_call.tool|default:"tool" }}</div>
+            <div class="small muted">{{ approval.reason|truncatechars:120 }}</div>
+          </li>
+        {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted small">Nothing waiting. Runs pause here only when a tool needs approval.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:var(--step-2)">Models</h2>
+      {% for model in models %}
+        <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
+          <span>{{ model.name }}</span>
+          <span class="small mono">{{ model.params_label }} · {{ model.license }}</span>
+        </div>
+      {% empty %}
+        <p class="muted small">No models registered. Run <code>python manage.py seed_platform</code>.</p>
+      {% endfor %}
+      <p class="hint" style="margin-top:var(--space-3)">Inference runs locally; switching backends is an environment setting, not a rewrite.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

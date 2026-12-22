@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Sum
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from apps.agents.models import Agent, Approval, Run, Step
+from apps.agents.services import decide_approval, short_term_memory_for
+from apps.agents.tasks import execute_run_task, resume_run_task
+from apps.evaluation.models import EvalRun, EvalSuite
+from apps.evaluation.services import run_suite
+from apps.knowledge import services as knowledge
+from apps.knowledge.models import Document
+from apps.memory.models import MemoryItem
+from apps.memory.services import prune, recall
+from apps.registry.models import ModelArtifact
+from apps.training.models import Dataset, TrainingJob
+from apps.training.services import import_jsonl, start_job
+
+
+@login_required
+def overview(request: HttpRequest) -> HttpResponse:
+    runs = Run.objects.all()
+    stats = {
+        "total": runs.count(),
+        "succeeded": runs.filter(status=Run.Status.SUCCEEDED).count(),
+        "failed": runs.filter(status=Run.Status.FAILED).count(),
+        "awaiting": runs.filter(status=Run.Status.AWAITING_APPROVAL).count(),
+        "tokens": runs.aggregate(total=Sum("prompt_tokens") + Sum("completion_tokens"))["total"] or 0,
+        "documents": Document.objects.count(),
+        "memories": MemoryItem.objects.count(),
+    }
+    success_rate = round(100 * stats["succeeded"] / stats["total"]) if stats["total"] else 0
+    return render(
+        request,
+        "dashboard/overview.html",
+        {
+            "stats": stats,
+            "success_rate": success_rate,
+            "recent_runs": runs[:8],
+            "pending_approvals": Approval.objects.filter(status=Approval.Status.PENDING)[:5],
+            "models": ModelArtifact.objects.filter(is_active=True)[:4],
+            "backend": settings.AI_DEFAULT_BACKEND,
+            "model_name": settings.AI_DEFAULT_MODEL,
+            "nav": "overview",
+        },
+    )
+
+
+@login_required
+def runs(request: HttpRequest) -> HttpResponse:
+    status = request.GET.get("status", "")
+    queryset = Run.objects.all()
+    if status:
+        queryset = queryset.filter(status=status)
+    return render(
+        request,
+        "dashboard/runs.html",
+        {"runs": queryset[:100], "status": status, "statuses": Run.Status.choices, "nav": "runs"},
+    )
+
+
+@login_required
+@require_POST
+def run_create(request: HttpRequest) -> HttpResponse:
+    objective = request.POST.get("objective", "").strip()
+    if len(objective) < 8:
+        messages.error(request, "Write a clearer objective (at least 8 characters).")
+        return redirect("dashboard:overview")
+    run = Run.objects.create(
+        objective=objective,
+        backend=settings.AI_DEFAULT_BACKEND,
+        model=settings.AI_DEFAULT_MODEL,
+        created_by=request.user,
+        max_steps=settings.AI_MAX_STEPS,
+    )
+    short_term_memory_for(run, user=request.user)
+    run.record_event("run_created", objective=objective[:200])
+    execute_run_task.delay(run.pk)
+    return redirect("dashboard:run_detail", run_id=run.pk)
+
+
+@login_required
+def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
+    run = get_object_or_404(Run, pk=run_id)
+    steps = run.steps.prefetch_related("tool_calls").order_by("index")
+    return render(
+        request,
+        "dashboard/run_detail.html",
+        {
+            "run": run,
+            "steps": steps,
+            "events": run.events.order_by("id")[:200],
+            "approvals": run.approvals.all(),
+            "artifacts": run.artifacts.all(),
+            "pending_approval": run.approvals.filter(status=Approval.Status.PENDING).first(),
+            "nav": "runs",
+        },
+    )
+
+
+@login_required
+@require_POST
+def approval_decide(request: HttpRequest, approval_id: int) -> HttpResponse:
+    approval = get_object_or_404(Approval, pk=approval_id)
+    if approval.status != Approval.Status.PENDING:
+        messages.info(request, "That approval was already decided.")
+        return redirect("dashboard:run_detail", run_id=approval.run_id)
+    approve = request.POST.get("decision") == "approve"
+    decide_approval(approval, approve=approve, decided_by=request.user, note=request.POST.get("note", ""))
+    resume_run_task.delay(approval.run_id)
+    messages.success(request, "Approved. The run is continuing." if approve else "Rejected. The agent will choose another approach.")
+    return redirect("dashboard:run_detail", run_id=approval.run_id)
+
+
+@login_required
+def agents(request: HttpRequest) -> HttpResponse:
+    return render(
+        request,
+        "dashboard/agents.html",
+        {"agents": Agent.objects.all(), "nav": "agents", "runs_by_agent": dict(
+            Step.objects.values_list("agent_slug").annotate(total=Count("id"))
+        )},
+    )
+
+
+@login_required
+def models(request: HttpRequest) -> HttpResponse:
+    return render(
+        request,
+        "dashboard/models.html",
+        {"models": ModelArtifact.objects.all(), "nav": "models", "default_model": settings.AI_DEFAULT_MODEL},
+    )
+
+
+@login_required
+def knowledge_page(request: HttpRequest) -> HttpResponse:
+    query = request.GET.get("q", "").strip()
+    results = knowledge.search(query, top_k=6) if len(query) > 1 else []
+    return render(
+        request,
+        "dashboard/knowledge.html",
+        {"documents": Document.objects.all()[:50], "query": query, "results": results, "nav": "knowledge"},
+    )
+
+
+@login_required
+@require_POST
+def knowledge_add(request: HttpRequest) -> HttpResponse:
+    title = request.POST.get("title", "").strip()
+    content = request.POST.get("content", "").strip()
+    if not title or len(content) < 20:
+        messages.error(request, "A title and at least 20 characters of content are required.")
+        return redirect("dashboard:knowledge")
+    document = knowledge.ingest_document(
+        title=title, content=content, source=request.POST.get("source", ""), user=request.user
+    )
+    messages.success(request, f"Ingested {document.chunk_count} chunks into the knowledge base.")
+    return redirect("dashboard:knowledge")
+
+
+@login_required
+def memory_page(request: HttpRequest) -> HttpResponse:
+    scope = request.GET.get("scope", "")
+    queryset = MemoryItem.objects.all()
+    if scope:
+        queryset = queryset.filter(scope=scope)
+    query = request.GET.get("q", "").strip()
+    recalled = recall(query) if len(query) > 1 else []
+    return render(
+        request,
+        "dashboard/memory.html",
+        {
+            "items": queryset[:100],
+            "scope": scope,
+            "scopes": MemoryItem.Scope.choices,
+            "query": query,
+            "recalled": recalled,
+            "nav": "memory",
+        },
+    )
+
+
+@login_required
+@require_POST
+def memory_prune(request: HttpRequest) -> HttpResponse:
+    deleted = prune()
+    messages.success(request, f"Pruned {deleted} memory rows.")
+    return redirect("dashboard:memory")
+
+
+@login_required
+def training_page(request: HttpRequest) -> HttpResponse:
+    datasets = Dataset.objects.all()
+    jobs = TrainingJob.objects.select_related("dataset")[:25]
+    return render(
+        request,
+        "dashboard/training.html",
+        {"datasets": datasets, "jobs": jobs, "methods": TrainingJob.Method.choices, "nav": "training"},
+    )
+
+
+@login_required
+@require_POST
+def dataset_create(request: HttpRequest) -> HttpResponse:
+    name = request.POST.get("name", "").strip()
+    if not name:
+        messages.error(request, "Dataset name is required.")
+        return redirect("dashboard:training")
+    dataset = Dataset.objects.create(name=name, description=request.POST.get("description", ""), created_by=request.user)
+    raw = request.POST.get("jsonl", "")
+    upload = request.FILES.get("file")
+    if upload is not None:
+        raw = upload.read().decode("utf-8", errors="replace")
+    if raw.strip():
+        report = import_jsonl(dataset, raw)
+        messages.success(request, f"Imported {report.accepted} records ({report.train} train / {report.validation} validation).")
+    else:
+        messages.info(request, "Dataset created. Paste JSONL or upload a file to add records.")
+    return redirect("dashboard:training")
+
+
+@login_required
+@require_POST
+def training_create(request: HttpRequest) -> HttpResponse:
+    dataset = get_object_or_404(Dataset, pk=request.POST.get("dataset"))
+    method = request.POST.get("method", TrainingJob.Method.DRY_RUN)
+    job = TrainingJob.objects.create(
+        name=request.POST.get("name", f"{dataset.name} {method}")[:150],
+        dataset=dataset,
+        method=method,
+        base_model_name=request.POST.get("base_model_name", settings.AI_DEFAULT_MODEL),
+        created_by=request.user,
+    )
+    start_job(job, launch=True)
+    job.refresh_from_db()
+    if job.status == TrainingJob.Status.SUCCEEDED:
+        messages.success(request, f"Training job finished. Metrics: {job.metrics}")
+    else:
+        messages.error(request, f"Training job {job.status}: {job.error or 'see job log'}")
+    return redirect("dashboard:training")
+
+
+@login_required
+def eval_page(request: HttpRequest) -> HttpResponse:
+    suites = EvalSuite.objects.prefetch_related("cases", "runs")
+    return render(
+        request,
+        "dashboard/evals.html",
+        {"suites": suites, "runs": EvalRun.objects.select_related("suite")[:20], "nav": "evals"},
+    )
+
+
+@login_required
+@require_POST
+def eval_run(request: HttpRequest, suite_id: int) -> HttpResponse:
+    suite = get_object_or_404(EvalSuite, pk=suite_id)
+    run = run_suite(suite)
+    messages.success(request, f"Evaluation finished: {run.metrics.get('passed')}/{run.metrics.get('cases')} cases passed.")
+    return redirect("dashboard:evals")
+
+
+@login_required
+def settings_page(request: HttpRequest) -> HttpResponse:
+    return render(
+        request,
+        "dashboard/settings.html",
+        {
+            "nav": "settings",
+            "config": {
+                "Inference backend": settings.AI_DEFAULT_BACKEND,
+                "Model": settings.AI_DEFAULT_MODEL,
+                "Embedding model": settings.AI_EMBEDDING_MODEL,
+                "Ollama URL": settings.AI_OLLAMA_URL,
+                "OpenAI-compatible URL": settings.AI_OPENAI_COMPAT_URL or "not configured",
+                "Database": "PostgreSQL" if settings.DATABASE_URL else "SQLite (development)",
+                "Redis": settings.REDIS_URL or "in-memory (development)",
+                "Workspace root": str(settings.AI_WORKSPACE_ROOT),
+                "HTTP allowlist": ", ".join(settings.AI_HTTP_ALLOWLIST),
+                "Shell timeout (s)": settings.AI_SHELL_TIMEOUT,
+                "Step retries": settings.AI_STEP_MAX_RETRIES,
+                "Max steps per run": settings.AI_MAX_STEPS,
+            },
+        },
+    )

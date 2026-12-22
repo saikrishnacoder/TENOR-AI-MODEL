@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Runs{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>Runs</h1>
+  <form method="get">
+    <select name="status" onchange="this.form.submit()" aria-label="Filter by status">
+      <option value="">All statuses</option>
+      {% for value, label in statuses %}
+        <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+<div class="card scroll-x">
+  <table>
+    <thead><tr><th>ID</th><th>Objective</th><th>Status</th><th>Steps</th><th>Tokens</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for run in runs %}
+      <tr>
+        <td class="mono"><a href="{% url 'dashboard:run_detail' run.id %}">#{{ run.id }}</a></td>
+        <td>{{ run.objective|truncatechars:90 }}</td>
+        <td><span class="badge {{ run.status }}">{{ run.get_status_display }}</span></td>
+        <td class="mono">{{ run.steps.count }}</td>
+        <td class="mono">{{ run.prompt_tokens|add:run.completion_tokens }}</td>
+        <td class="mono small">{{ run.created_at|date:"Y-m-d H:i" }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6" class="muted">No runs match this filter.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

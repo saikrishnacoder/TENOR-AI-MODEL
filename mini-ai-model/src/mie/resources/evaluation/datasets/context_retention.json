@@ -1,0 +1,46 @@
+{
+  "dataset_id": "context_retention",
+  "name": "Multi-turn context retention",
+  "version": "1.0.0",
+  "description": "Short multi-turn conversations; the final reply is checked for facts stated in earlier turns.",
+  "licence": "CC0-1.0",
+  "source": "MIE authored evaluation set",
+  "items": [
+    {
+      "item_id": "ctx_name_city",
+      "category": "context_retention",
+      "prompt": "What is my name and where do I live?",
+      "system_prompt": "You are a helpful assistant. Remember details the user shares.",
+      "turns": [
+        "My name is Lina and I live in Lisbon.",
+        "I have two cats named Miso and Tofu.",
+        "What is my name and where do I live?"
+      ],
+      "facts_to_retain": [["lina"], ["lisbon"]]
+    },
+    {
+      "item_id": "ctx_colour_trip",
+      "category": "context_retention",
+      "prompt": "Which colour did I say I like, and where am I planning to go?",
+      "system_prompt": "You are a helpful assistant. Remember details the user shares.",
+      "turns": [
+        "My favourite colour is teal.",
+        "I am planning a trip to Kyoto in April.",
+        "Which colour did I say I like, and where am I planning to go?"
+      ],
+      "facts_to_retain": [["teal"], ["kyoto"]]
+    },
+    {
+      "item_id": "ctx_project_deadline",
+      "category": "context_retention",
+      "prompt": "What is the project code and the deadline?",
+      "system_prompt": "You are a helpful assistant. Remember details the user shares.",
+      "turns": [
+        "Remember that the project code is Alpha-7 and the deadline is Friday.",
+        "We also need two reviewers for the report.",
+        "What is the project code and the deadline?"
+      ],
+      "facts_to_retain": [["alpha-7", "alpha 7"], ["friday"]]
+    }
+  ]
+}
