@@ -39,7 +39,7 @@ from mie.api.security import (
     origin_is_allowed,
     read_or_create_token,
 )
-from mie.config.settings import Settings, get_settings
+from mie.config.settings import Settings, get_settings, is_loopback_host
 from mie.context.conversation import ConversationManager, engine_generator, engine_streamer
 from mie.context.session_manager import SessionManager
 from mie.context.store import SQLiteSessionStore
@@ -133,7 +133,8 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         application.state.token = None
         registry.initialize()
         registry.sync_catalog(catalogue_records(catalog))
-        discovered = registry.sync_from_directory(settings.model_directory)
+        application.state.manager.reconcile_runtime()
+        discovered = registry.sync_from_directory(settings.model_directory, recursive=True)
         if settings.require_token:
             application.state.token = read_or_create_token(settings.token_path)
             if application.state.token is None:
@@ -308,13 +309,21 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     app.include_router(evaluation_routes.router)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def studio() -> HTMLResponse:
+    def studio(request: Request) -> HTMLResponse:
         page = (studio_path / "index.html").read_text(encoding="utf-8")
         token = getattr(app.state, "token", None) if settings.require_token else None
-        if token:
+        # Never disclose the API token in a remotely accessible Studio page.
+        if (
+            token
+            and not settings.allow_non_local_bind
+            and is_loopback_host(settings.host)
+            and request.client
+            and is_loopback_host(request.client.host)
+            and is_loopback_host(request.url.hostname or "")
+        ):
             safe_token = html_escape(str(token), quote=True)
             page = page.replace(TOKEN_PLACEHOLDER, f'name="mie-token" content="{safe_token}"')
-        return HTMLResponse(page)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
     for mount_name in ("css", "js", "assets"):
         directory = studio_path / mount_name

@@ -24,8 +24,10 @@ function recordRequestId(value) {
 }
 
 export function apiUrl(path, query) {
-  const base = getApiBase();
-  const joined = base ? `${base}${path.startsWith("/") ? path : `/${path}`}` : path;
+  if (!/^\/(?!\/)/.test(path) || /[\\\x00-\x1f]/.test(path)) {
+    throw new ApiError("Invalid API path.", { code: "invalid_path" });
+  }
+  const joined = getApiBase() + path;
   if (!query) return joined;
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
@@ -77,7 +79,7 @@ export async function api(path, options = {}) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener("abort", onAbort, { once: true });
   }
-  const headers = authHeaders(extraHeaders);
+  const headers = authHeaders(options.responseType === "blob" ? { Accept: "*/*", ...extraHeaders } : extraHeaders);
   let payload;
   if (formData) {
     payload = formData;
@@ -86,10 +88,11 @@ export async function api(path, options = {}) {
     payload = JSON.stringify(body);
   }
   try {
-    const response = await fetch(apiUrl(path, query), { method, headers, body: payload, signal: controller.signal });
+    const response = await fetch(apiUrl(path, query), { method, headers, body: payload, signal: controller.signal, redirect: "error" });
     recordRequestId(response.headers.get("X-Request-ID"));
     if (!response.ok) throw await toApiError(response);
     if (response.status === 204) return null;
+    if (options.responseType === "blob") return await response.blob();
     const text = await response.text();
     if (!text) return null;
     const type = response.headers.get("content-type") || "";
@@ -119,18 +122,20 @@ export async function api(path, options = {}) {
  * POSTs to a Server-Sent Events endpoint and invokes onEvent(eventName, data)
  * for every decoded message. Supports named `error` events and `[DONE]`.
  */
-export async function streamSSE(path, { body, signal, onEvent }) {
+export async function streamSSE(path, { body, signal, onEvent, onGenerationId }) {
   const headers = authHeaders({ "Content-Type": "application/json", Accept: "text/event-stream" });
   let response;
   try {
-    response = await fetch(apiUrl(path), { method: "POST", headers, body: JSON.stringify(body), signal });
+    response = await fetch(apiUrl(path), { method: "POST", headers, body: JSON.stringify(body), signal, redirect: "error" });
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     if (err && err.name === "AbortError") throw err;
     throw new ApiError(`Cannot reach the MIE API at ${apiUrl("/health")}. Check the connection in System Settings.`, { code: "network_error" });
   }
   recordRequestId(response.headers.get("X-Request-ID"));
   if (!response.ok) throw await toApiError(response, "Stream failed");
   if (!response.body) throw new ApiError("This browser did not expose a readable stream.", { code: "no_stream" });
+  onGenerationId?.(response.headers.get("X-Generation-ID"));
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -157,7 +162,15 @@ export async function streamSSE(path, { body, signal, onEvent }) {
     } catch {
       /* keep text */
     }
-    if (eventName === "done") sawDone = true;
+    if (eventName === "error" || data?.error) {
+      const error = data?.error || data;
+      throw new ApiError(error?.message || (typeof error === "string" && error) || "Generation failed.", {
+        code: error?.code || "stream_error",
+        details: error?.details,
+        requestId: error?.request_id || response.headers.get("X-Request-ID") || "",
+      });
+    }
+    if (eventName === "done" || data?.done === true) sawDone = true;
     await onEvent(eventName, data);
   };
 
@@ -177,6 +190,12 @@ export async function streamSSE(path, { body, signal, onEvent }) {
     }
     buffer += decoder.decode();
     if (buffer.trim()) await dispatch(buffer.trim());
+    if (!sawDone) {
+      throw new ApiError("The stream ended early. The reply may be incomplete.", { code: "stream_interrupted" });
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
   } finally {
     try {
       reader.releaseLock();

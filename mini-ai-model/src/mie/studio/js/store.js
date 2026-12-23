@@ -1,6 +1,5 @@
 const SETTINGS_KEY = "mie.studio.settings.v1";
 const TOKEN_KEY = "mie.studio.token";
-const OWNER_KEY = "mie.studio.owner";
 
 function readJson(key, fallback) {
   try {
@@ -11,37 +10,56 @@ function readJson(key, fallback) {
   }
 }
 
-const defaults = {
-  apiBase: window.location.protocol === "file:" ? "http://127.0.0.1:8000" : "",
-  ownerId: "studio",
-};
-
-let config = { ...defaults, ...readJson(SETTINGS_KEY, {}) };
-if (!config.ownerId) config.ownerId = defaults.ownerId;
-
-function emitConfig() {
-  window.dispatchEvent(new CustomEvent("mie:config", { detail: { ...config } }));
+export function normalizeBase(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Enter a complete URL or leave the API base blank.");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.origin !== window.location.origin ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error("Use the Studio origin without credentials, a query or a fragment. For another server, open Studio on that server.");
+  }
+  return url.href.replace(/\/+$/, "");
 }
+
+export function normalizeOwner(value) {
+  const id = String(value ?? "").trim();
+  if (!id || id.length > 128 || /[\x00-\x1f]/.test(id)) {
+    throw new Error("Provide an owner ID of 1 to 128 printable characters.");
+  }
+  return id;
+}
+
+const saved = readJson(SETTINGS_KEY, {}) || {};
+let config = { apiBase: "", ownerId: "studio" };
+try { config.ownerId = normalizeOwner(saved.ownerId); } catch { /* Keep the default. */ }
+try { config.apiBase = normalizeBase(saved.apiBase); } catch { /* Ignore obsolete external origins. */ }
 
 export function getConfig() {
-  return { ...config, apiBase: normalizeBase(config.apiBase) };
+  return { ...config };
 }
 
-export function normalizeBase(value) {
-  return String(value || "").trim().replace(/\/+$/, "");
-}
-
-export function saveConfig(patch) {
-  config = { ...config, ...patch };
-  if (!config.ownerId) config.ownerId = defaults.ownerId;
+export function saveConfig({ apiBase, ownerId, token }) {
+  const next = { apiBase: normalizeBase(apiBase), ownerId: normalizeOwner(ownerId) };
+  const changed = next.apiBase !== config.apiBase || next.ownerId !== config.ownerId;
+  const previous = getTokenOverride();
+  const replaceToken = token !== undefined && token !== previous;
+  if (!changed && !replaceToken) return;
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiBase: normalizeBase(config.apiBase), ownerId: config.ownerId }));
-    localStorage.setItem(OWNER_KEY, config.ownerId);
+    if (replaceToken) setToken(token);
+    if (changed) localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {
-    /* Storage may be unavailable in private windows; the session still works. */
+    if (replaceToken) {
+      try { setToken(previous); } catch { /* Storage is disabled. */ }
+    }
+    throw new Error("Browser storage is unavailable. Allow site storage and try again.");
   }
-  emitConfig();
-  return getConfig();
+  config = next;
+  window.dispatchEvent(new CustomEvent("mie:config", { detail: getConfig() }));
 }
 
 export function getOwner() {
@@ -49,34 +67,26 @@ export function getOwner() {
 }
 
 export function getApiBase() {
-  return normalizeBase(config.apiBase);
+  return config.apiBase;
 }
 
 export function apiBaseLabel() {
   return getApiBase() || window.location.origin;
 }
 
-export function getToken() {
-  const meta = document.querySelector('meta[name="mie-token"]');
-  const metaToken = meta && meta.content ? meta.content.trim() : "";
+export function getTokenOverride() {
   try {
-    return sessionStorage.getItem(TOKEN_KEY) || metaToken || "";
+    return sessionStorage.getItem(TOKEN_KEY) || "";
   } catch {
-    return metaToken || "";
+    return "";
   }
 }
 
-export function setToken(value) {
-  const token = String(value || "").trim();
-  try {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* ignore */
-  }
-  return token;
+export function getToken(override = getTokenOverride()) {
+  return override || document.querySelector('meta[name="mie-token"]')?.content.trim() || "";
 }
 
-export function hasToken() {
-  return Boolean(getToken());
+function setToken(token) {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
 }

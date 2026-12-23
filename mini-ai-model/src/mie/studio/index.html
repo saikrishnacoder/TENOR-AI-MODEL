@@ -65,8 +65,8 @@
           <path d="M26 12v16M26 20h6M32 12v16" fill="none" stroke="#35C6A8" stroke-width="2.4" stroke-linejoin="round"/>
         </svg>
         <div class="brand-copy">
-          <p class="kicker">Mini Intelligence Engine</p>
           <h1>MIE Studio</h1>
+          <p class="brand-caption">Mini Intelligence Engine</p>
         </div>
         <button class="icon-btn rail-close" id="rail-close" type="button" aria-label="Close navigation">
           <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
@@ -80,7 +80,7 @@
       </div>
 
       <nav class="nav" aria-label="Primary">
-        <p class="nav-group" id="nav-operate">Operate</p>
+        <p class="nav-group" id="nav-operate">Workspace</p>
         <a class="nav-link" href="#/dashboard" data-route="dashboard" aria-describedby="nav-operate">
           <svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg><span>Dashboard</span>
         </a>
@@ -126,7 +126,6 @@
           <p class="kicker">Active owner</p>
           <p class="rail-owner" id="rail-owner">studio</p>
         </div>
-        <p class="rail-note">Every request carries the owner ID. Data from other owners is never listed.</p>
       </div>
     </aside>
 
@@ -137,59 +136,41 @@
         <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="Open navigation" aria-controls="rail" aria-expanded="false">
           <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
-        <div class="crumbs">
-          <p class="kicker">MIE Studio / <span id="crumb-index">01</span></p>
-          <p class="crumb-title" id="crumb-title">Dashboard</p>
+        <div class="runtime-strip" id="runtime-strip" role="status" aria-live="polite" aria-label="Runtime status">
+          <div class="readout" data-strip="api">
+            <span class="readout-label">Engine</span>
+            <span class="readout-value"><span class="led" aria-hidden="true"></span><span data-strip-value="api">Checking…</span></span>
+          </div>
+          <div class="readout" data-strip="model">
+            <span class="readout-label">Active model</span>
+            <span class="readout-value" data-strip-value="model">Checking…</span>
+          </div>
+          <div class="readout" data-strip="backend">
+            <span class="readout-label">Backend</span>
+            <span class="readout-value" data-strip-value="backend">Checking…</span>
+          </div>
+          <div class="readout" data-strip="device">
+            <span class="readout-label">Device</span>
+            <span class="readout-value" data-strip-value="device">Checking…</span>
+          </div>
         </div>
         <div class="topbar-actions">
-          <span class="owner-chip" id="owner-chip" title="Active owner">owner: studio</span>
-          <button class="btn btn-quiet btn-sm" id="global-refresh" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh runtime</span>
+          <button class="icon-btn" id="global-refresh" type="button" aria-label="Refresh runtime" title="Refresh runtime">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
           </button>
-          <a class="btn btn-quiet btn-sm" id="docs-link" href="/docs" target="_blank" rel="noopener">
+          <a class="btn btn-quiet btn-sm" id="docs-link" href="/docs" target="_blank" rel="noopener" aria-label="API docs">
             <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg><span>API docs</span>
           </a>
         </div>
       </header>
 
-      <div class="runtime-strip" id="runtime-strip" role="status" aria-live="polite" aria-label="Runtime status">
-        <div class="readout" data-strip="api">
-          <span class="readout-label">API</span>
-          <span class="readout-value"><span class="led" aria-hidden="true"></span><span data-strip-value="api">Checking…</span></span>
-          <span class="readout-sub" data-strip-sub="api">GET /health</span>
-        </div>
-        <div class="readout" data-strip="model">
-          <span class="readout-label">Loaded model</span>
-          <span class="readout-value" data-strip-value="model">Checking…</span>
-          <span class="readout-sub" data-strip-sub="model">GET /api/v1/models</span>
-        </div>
-        <div class="readout" data-strip="backend">
-          <span class="readout-label">Backend</span>
-          <span class="readout-value" data-strip-value="backend">Checking…</span>
-          <span class="readout-sub" data-strip-sub="backend">GET /api/v1/inference/status</span>
-        </div>
-        <div class="readout" data-strip="device">
-          <span class="readout-label">Device / VRAM</span>
-          <span class="readout-value" data-strip-value="device">Checking…</span>
-          <span class="readout-sub" data-strip-sub="device">GET /api/v1/runtime/status</span>
-        </div>
-        <div class="readout readout-request">
-          <span class="readout-label">Last request ID</span>
-          <span class="readout-value mono" data-strip-value="request">—</span>
-          <span class="readout-sub">X-Request-ID header</span>
-        </div>
-      </div>
-
       <main class="main" id="main" tabindex="-1">
         <section class="view" id="status" data-view="dashboard" aria-labelledby="status-h">
           <header class="view-head">
             <div>
-              <p class="kicker">01 / Runtime overview</p>
-              <h2 id="status-h">Every module, honest about its state.</h2>
-              <p class="lead">Health, hardware and model readiness read straight from the local API. Nothing on this page is sampled or estimated in the browser.</p>
+              <h2 id="status-h">Dashboard</h2>
             </div>
             <div class="view-actions">
-              <a class="btn btn-primary" href="#/playground">Open the playground</a>
               <button class="btn" type="button" data-action="refresh-dashboard">
                 <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span>
               </button>
@@ -201,10 +182,8 @@
           <section class="subview" id="hardware" aria-labelledby="hardware-h">
             <header class="subview-head">
               <div>
-                <p class="kicker">Measured by MIE</p>
                 <h3 id="hardware-h">Hardware</h3>
               </div>
-              <p class="hint">Live snapshot from <code>GET /api/v1/system/hardware</code>.</p>
             </header>
             <div id="dash-hardware"></div>
           </section>
@@ -212,7 +191,6 @@
           <section class="subview" id="models" aria-labelledby="models-h">
             <header class="subview-head">
               <div>
-                <p class="kicker">Registry state</p>
                 <h3 id="models-h">Models</h3>
               </div>
               <a class="btn btn-quiet btn-sm" href="#/models">Manage models <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></a>
@@ -226,9 +204,7 @@
         <section class="view" id="playground" data-view="playground" aria-labelledby="playground-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">02 / Direct inference</p>
-              <h2 id="playground-h">Token tape for the loaded model.</h2>
-              <p class="lead">Stream from the local engine as it emits, or send turns through a persisted conversation session. Every latency figure is measured in this browser for the request you just made.</p>
+              <h2 id="playground-h">AI Playground</h2>
             </div>
             <div class="view-actions">
               <button class="btn" type="button" data-action="refresh-playground">
@@ -242,9 +218,7 @@
         <section class="view" id="view-models" data-view="models" aria-labelledby="models-view-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">03 / Model storage</p>
-              <h2 id="models-view-h">Install, load and inspect local weights.</h2>
-              <p class="lead">Lifecycle states come from the registry. Downloads report real byte progress; loading is refused when hardware or the backend cannot take the model.</p>
+              <h2 id="models-view-h">Model Manager</h2>
             </div>
             <div class="view-actions">
               <button class="btn" type="button" data-action="discover-models">
@@ -261,12 +235,10 @@
         <section class="view" id="view-memory" data-view="memory" aria-labelledby="memory-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">04 / Sessions &amp; recall</p>
-              <h2 id="memory-h">Conversation memory with explicit controls.</h2>
-              <p class="lead">Inspect stored sessions, curate long-term memories, test recall and set retention rules. Retrieval only returns records that were actually stored for this owner.</p>
+              <h2 id="memory-h">Conversation Memory</h2>
             </div>
             <div class="view-actions">
-              <button class="btn" type="button" data-action="refresh-memory">
+              <button class="btn" type="button" data-action="load-memory">
                 <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span>
               </button>
             </div>
@@ -277,12 +249,10 @@
         <section class="view" id="view-knowledge" data-view="knowledge" aria-labelledby="knowledge-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">05 / Grounded answers</p>
-              <h2 id="knowledge-h">Documents in, cited passages out.</h2>
-              <p class="lead">Ingest PDF, TXT, Markdown, DOCX or CSV, test semantic retrieval and ask questions. Retrieved facts stay visually separate from any model-written conclusion.</p>
+              <h2 id="knowledge-h">Knowledge Base</h2>
             </div>
             <div class="view-actions">
-              <button class="btn" type="button" data-action="refresh-knowledge">
+              <button class="btn" type="button" data-action="load-knowledge">
                 <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span>
               </button>
             </div>
@@ -293,12 +263,10 @@
         <section class="view" id="view-agents" data-view="agents" aria-labelledby="agents-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">06 / Controlled tools</p>
-              <h2 id="agents-h">Inspect every tool call before and after it runs.</h2>
-              <p class="lead">Execute approved tools with schema-driven input, decide pending approvals and read the append-only audit trail. Outputs are untrusted data, never instructions.</p>
+              <h2 id="agents-h">Tools and approvals</h2>
             </div>
             <div class="view-actions">
-              <button class="btn" type="button" data-action="refresh-agents">
+              <button class="btn" type="button" data-action="load-agents">
                 <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span>
               </button>
             </div>
@@ -309,9 +277,7 @@
         <section class="view" id="view-tasks" data-view="tasks" aria-labelledby="tasks-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">07 / Plan queue</p>
-              <h2 id="tasks-h">Ask the loaded model for a step plan.</h2>
-              <p class="lead">A task is queued, planned by the local model and validated before steps are stored. If the model is missing or the plan is unparseable, the task fails with a named reason.</p>
+              <h2 id="tasks-h">Task Planner</h2>
             </div>
             <div class="view-actions">
               <button class="btn" type="button" data-action="refresh-tasks">
@@ -325,12 +291,10 @@
         <section class="view" id="view-evaluation" data-view="evaluation" aria-labelledby="evaluation-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">08 / Quality &amp; speed</p>
-              <h2 id="evaluation-h">Benchmark runs, separated by evidence.</h2>
-              <p class="lead">Compare runs, check regressions and export reports. Automated heuristics, measured latency and human scores are kept in separate columns and never blended.</p>
+              <h2 id="evaluation-h">Evaluation Lab</h2>
             </div>
             <div class="view-actions">
-              <button class="btn" type="button" data-action="refresh-evaluation">
+              <button class="btn" type="button" data-action="eval-load">
                 <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span>
               </button>
             </div>
@@ -341,9 +305,7 @@
         <section class="view" id="view-training" data-view="training" aria-labelledby="training-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">09 / Adaptation lab</p>
-              <h2 id="training-h">Small datasets, checked hardware, untouched base weights.</h2>
-              <p class="lead">Register a dataset, inspect compatibility, then create a run and start it yourself. Nothing trains automatically and every adapter exports with its base-model and dataset licences.</p>
+              <h2 id="training-h">Training Lab</h2>
             </div>
             <div class="view-actions">
               <button class="btn" type="button" data-action="refresh-training">
@@ -357,9 +319,7 @@
         <section class="view" id="view-settings" data-view="settings" aria-labelledby="settings-h" hidden>
           <header class="view-head">
             <div>
-              <p class="kicker">10 / Connection &amp; policy</p>
-              <h2 id="settings-h">Point Studio at your engine.</h2>
-              <p class="lead">Set the API base, owner identity and optional bearer token, inspect the live runtime, and manage per-owner tool permissions and approved directories.</p>
+              <h2 id="settings-h">System Settings</h2>
             </div>
             <div class="view-actions">
               <button class="btn" type="button" data-action="refresh-settings">
@@ -372,7 +332,7 @@
       </main>
 
       <footer class="footer">
-        <p>MIE Studio is a static HTML, CSS and JavaScript client. It reads and writes only through the MIE REST API.</p>
+        <p data-strip="request">Last request <code data-strip-value="request">—</code></p>
         <p><a href="#/settings">Connection settings</a></p>
       </footer>
     </div>

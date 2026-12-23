@@ -50,7 +50,9 @@ class TestTokenAuthentication:
     def token_client(self, tmp_path: Path) -> TestClient:
         settings = make_settings(tmp_path, require_token=True)
         app = create_app_instance(settings)
-        with TestClient(app) as test_client:
+        with TestClient(
+            app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)
+        ) as test_client:
             yield test_client
 
     def test_request_without_token_rejected(self, token_client: TestClient) -> None:
@@ -77,6 +79,18 @@ class TestTokenAuthentication:
         token = token_client.app.state.token
         html = token_client.get("/").text
         assert f'content="{token}"' in html
+
+    def test_remote_studio_requires_manual_token(self, tmp_path: Path) -> None:
+        settings = make_settings(
+            tmp_path, require_token=True, allow_non_local_bind=True, host="0.0.0.0"
+        )
+        with TestClient(create_app_instance(settings)) as client:
+            response = client.get("/")
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-store"
+            assert client.app.state.token
+            assert client.app.state.token not in response.text
+            assert client.get("/api/v1/system/health").status_code == 401
 
     def test_no_token_header_without_auth(self, client: TestClient) -> None:
         assert client.get("/api/v1/system/health").status_code == 200

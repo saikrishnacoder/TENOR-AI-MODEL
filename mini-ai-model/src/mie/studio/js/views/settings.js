@@ -1,8 +1,8 @@
 import { api } from "../api.js";
-import { getConfig, saveConfig, setToken } from "../store.js";
+import { getConfig, saveConfig, getToken, getTokenOverride, normalizeBase, normalizeOwner } from "../store.js";
 import {
   esc, icon, errorHTML, emptyHTML, skeletonPanel, formatDate, formatDuration, formatNumber,
-  titleCase, toast, openModal, confirmAction, fieldError,
+  toast, openModal, confirmAction, fieldError,
 } from "../ui.js";
 
 const state = {
@@ -14,10 +14,6 @@ const state = {
   dirs: null,
   busyTools: new Set(),
   busyDir: null,
-  testResult: null,
-  testError: null,
-  testing: false,
-  savedAt: null,
 };
 
 let section;
@@ -79,7 +75,7 @@ async function togglePermission(tool, patch) {
 function openAddDirectory() {
   openModal({
     title: "Approve a directory",
-    kicker: "POST /api/v1/tools/directories",
+    kicker: "MIE Studio",
     submitLabel: "Request approval",
     bodyHTML: `<div class="form-grid">
       <div class="field">
@@ -115,6 +111,9 @@ function openAddDirectory() {
               return;
             }
             try {
+              await api(`/api/v1/tools/approvals/${encodeURIComponent(approvalId)}/decision`, {
+                method: "POST", body: { owner_id: owner(), approve: true },
+              });
               await api("/api/v1/tools/directories", { method: "POST", body: { owner_id: owner(), path, approval_id: approvalId } });
               await loadPolicy();
               toast("Directory approved", { tone: "ok", sub: path });
@@ -159,138 +158,95 @@ async function removeDirectory(dir) {
 }
 
 /* ---------- connection form ---------- */
-function connectionValues() {
-  const cfg = getConfig();
-  const baseInput = section.querySelector("#set-api-base");
-  const ownerInput = section.querySelector("#set-owner");
-  const tokenInput = section.querySelector("#set-token");
+function connectionValues(form) {
+  const fields = form.elements;
   return {
-    apiBase: (baseInput ? baseInput.value : cfg.apiBase).trim().replace(/\/+$/, ""),
-    ownerId: (ownerInput ? ownerInput.value : cfg.ownerId).trim() || cfg.ownerId,
-    token: tokenInput ? tokenInput.value.trim() : "",
-    tokenDirty: tokenInput ? tokenInput.dataset.dirty === "true" : false,
+    apiBase: normalizeBase(fields.apiBase.value),
+    ownerId: normalizeOwner(fields.ownerId.value),
+    token: fields.token.dataset.dirty ? fields.token.value.trim() : undefined,
   };
 }
 
-async function testConnection(values) {
-  state.testing = true;
-  state.testResult = null;
-  state.testError = null;
-  renderConnection();
-  const base = values.apiBase || "";
+function feedback(message, error = false) {
+  const result = section.querySelector("#connection-result");
+  result.className = error ? "field-error" : "field-hint";
+  result.textContent = message;
+}
+
+async function testConnection(form) {
+  if (!form.reportValidity()) return;
+  const button = form.querySelector('[data-action="test-connection"]');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   const started = performance.now();
+  const fields = form.querySelector("fieldset");
   try {
-    const target = `${base}/health`;
-    let res;
-    try {
-      res = await fetch(target, { headers: { Accept: "application/json" }, signal: controller.signal });
-    } catch (firstErr) {
-      if (firstErr.name === "AbortError") throw firstErr;
-      // Same-origin relative targets and CORS-restricted bases fail here.
-      // If the base is absolute, try direct fetch to distinguish network failure.
-      throw firstErr;
-    }
-    const text = await res.text();
-    let body = null;
-    try {
-      body = text ? JSON.parse(text) : null;
-    } catch {
-      body = null;
-    }
-    if (!res.ok) {
-      state.testError = { message: `GET ${target} returned HTTP ${res.status}.`, status: res.status };
-    } else if (!body || typeof body !== "object") {
-      state.testResult = { body: null, ms: performance.now() - started, status: res.status, note: "The endpoint answered but the body was not JSON — is this the MIE API?" };
-    } else {
-      state.testResult = { body, ms: performance.now() - started, status: res.status };
-    }
+    const { apiBase, token } = connectionValues(form);
+    const credential = getToken(token);
+    fields.disabled = true;
+    feedback("Checking the engine…");
+    const response = await fetch(`${apiBase}/api/v1/system/health`, {
+      headers: { Accept: "application/json", ...(credential && { Authorization: `Bearer ${credential}` }) },
+      redirect: "error", signal: controller.signal,
+    });
+    if (response.status === 401) throw new Error("The engine requires a valid token.");
+    if (!response.ok) throw new Error(`Connection failed (HTTP ${response.status}).`);
+    const data = await response.json();
+    if (!data?.version || !data?.status) throw new Error("The server did not return a valid engine status.");
+    feedback(`Engine v${data.version} · ${data.status} · ${Math.round(performance.now() - started)} ms. Settings unchanged.`);
   } catch (err) {
-    state.testError = err.name === "AbortError"
-      ? { message: "The health check timed out after 8 seconds.", code: "timeout" }
-      : { message: err.message || "Could not reach the API base.", code: "network" };
+    feedback(err.name === "AbortError" ? "The connection timed out." : err.message, true);
   } finally {
     clearTimeout(timer);
-    state.testing = false;
-    renderConnection();
+    fields.disabled = false;
+    button.focus({ preventScroll: true });
   }
 }
 
-function saveConnection(values, form) {
-  fieldError(form, "apiBase", "");
-  const raw = values.apiBase;
-  if (raw && !/^https?:\/\//i.test(raw)) {
-    fieldError(form, "apiBase", "Use a full URL starting with http:// or https://, or leave empty for same-origin.");
-    return;
+function saveConnection(form) {
+  try {
+    saveConfig(connectionValues(form));
+    feedback("Connection saved.");
+  } catch (err) {
+    feedback(err.message, true);
   }
-  if (!values.ownerId) {
-    fieldError(form, "ownerId", "Owner ID is required.");
-    return;
-  }
-  saveConfig({ apiBase: raw, ownerId: values.ownerId });
-  if (values.tokenDirty) setToken(values.token);
-  state.savedAt = new Date().toISOString();
-  toast("Connection saved", { tone: "ok", sub: `${raw || "same-origin"} · owner ${values.ownerId}` });
-  window.dispatchEvent(new CustomEvent("mie:config"));
 }
 
-/* ---------- render ---------- */
 function renderConnection() {
-  const host = section && section.querySelector("#set-connection");
-  if (!host) return;
   const cfg = getConfig();
-  const hasToken = Boolean(cfg.token);
-  const test = state.testResult;
-  const testErr = state.testError;
-  const health = test && test.body ? test.body : null;
-  host.innerHTML = `<div class="panel">
-    <div class="panel-head">
-      <div><p class="kicker">Browser storage · localStorage + sessionStorage</p><p class="panel-title">API connection</p></div>
-      <span class="badge">${esc(cfg.apiBase || "same-origin")}</span>
-    </div>
-    <form id="connection-form" novalidate>
-      <div class="form-grid cols-2">
-        <div class="field">
-          <label for="set-api-base">API base URL</label>
-          <input class="input" id="set-api-base" name="apiBase" type="url" inputmode="url" value="${esc(cfg.apiBase)}" placeholder="(empty = same origin)" autocomplete="off" spellcheck="false">
-          <p class="field-hint">Empty means requests go to the origin serving Studio. Otherwise enter e.g. <code>http://127.0.0.1:8000</code>; cross-origin calls need that origin in <code>MIE_CORS_ORIGINS</code>.</p>
-          <p class="field-error" data-error-for="apiBase"></p>
-        </div>
+  const override = getTokenOverride();
+  const placeholder = override ? "Token saved in this tab" : getToken() ? "Using local server token" : "No token set";
+  section.querySelector("#set-connection").innerHTML = `<form id="connection-form" class="panel">
+    <div class="panel-head"><h3 class="panel-title">Connection</h3></div>
+    <fieldset class="connection-fields form-grid">
+      <div class="grid-2">
         <div class="field">
           <label for="set-owner">Owner ID</label>
-          <input class="input" id="set-owner" name="ownerId" type="text" value="${esc(cfg.ownerId)}" maxlength="120" autocomplete="off" spellcheck="false" required>
-          <p class="field-hint">Every request is scoped to this owner. Memories, documents, runs and tasks for other owners are never returned.</p>
-          <p class="field-error" data-error-for="ownerId"></p>
+          <input class="input" id="set-owner" name="ownerId" required maxlength="128" value="${esc(cfg.ownerId)}" autocomplete="off" spellcheck="false">
+          <p class="field-hint">Switching owners reloads Studio and changes which records you see.</p>
+        </div>
+        <div class="field">
+          <label for="set-api-base">API base URL</label>
+          <input class="input" id="set-api-base" type="url" name="apiBase" value="${esc(cfg.apiBase)}" placeholder="${esc(window.location.origin)}" autocomplete="off" spellcheck="false">
+          <p class="field-hint">Leave blank for this server, or enter a URL on the same origin.</p>
         </div>
       </div>
-      <div class="field" style="margin-top:var(--s4)">
+      <div class="field">
         <label for="set-token">Bearer token (optional)</label>
-        <div style="display:flex;gap:var(--s2);flex-wrap:wrap">
-          <input class="input" id="set-token" name="token" type="password" value="" placeholder="${hasToken ? "•••••••• (stored for this browser tab)" : "No token set"}" autocomplete="off" spellcheck="false" style="flex:1 1 220px">
-          <button class="btn" type="button" data-action="toggle-token" aria-pressed="false">${icon("search", "icon-sm")}<span>Show</span></button>
-          <button class="btn" type="button" data-action="clear-token" ${hasToken ? "" : "disabled"}>${icon("trash", "icon-sm")}<span>Clear token</span></button>
+        <div class="chips token-field">
+          <input class="input" id="set-token" name="token" type="password" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
+          <button class="btn" type="button" data-action="toggle-token" aria-pressed="false"><span>Show</span></button>
+          <button class="btn" type="button" data-action="clear-token" ${override ? "" : "disabled"}>Clear token</button>
         </div>
-        <p class="field-hint">Held in <code>sessionStorage</code> for this tab only (or supplied by the server as <code>&lt;meta name="mie-token"&gt;</code>). Required only when the engine runs with <code>MIE_API_TOKEN</code>.</p>
+        <p class="field-hint">A manual token stays in this tab. Test the connection before saving.</p>
       </div>
-      <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s5)">
+      <div class="chips">
         <button class="btn btn-primary" type="submit">${icon("check", "icon-sm")}<span>Save connection</span></button>
-        <button class="btn" type="button" data-action="test-connection" ${state.testing ? "disabled" : ""}>${icon("activity", "icon-sm")}<span>${state.testing ? "Testing…" : "Test connection"}</span></button>
-        <a class="btn" href="${esc((cfg.apiBase || "") + "/docs")}" target="_blank" rel="noopener">${icon("book", "icon-sm")}<span>Open API docs</span></a>
+        <button class="btn" type="button" data-action="test-connection">${icon("activity", "icon-sm")}<span>Test connection</span></button>
       </div>
-      <p class="field-hint" style="margin-top:var(--s3)">“Test connection” calls <code>GET ${esc((cfg.apiBase || "") || "")}${cfg.apiBase ? "/health" : "/health"}</code> with the values currently typed, without saving them.</p>
-    </form>
-    ${state.testing ? `<div style="margin-top:var(--s4)">${skeletonPanel(2)}</div>` : ""}
-    ${testErr ? `<div class="callout danger" style="margin-top:var(--s4)">${icon("alert")}<div><strong>Connection test failed.</strong> ${esc(testErr.message)}${testErr.status ? ` (HTTP ${esc(String(testErr.status))})` : ""}${state.testError && state.testError.code === "network" && cfg.apiBase ? " Check that the MIE server is running, the URL includes the port, and this origin is allowed by CORS." : ""}</div></div>` : ""}
-    ${test ? `<div class="callout ${health && health.status ? "ok" : "warn"}" style="margin-top:var(--s4)">${icon(health && health.status ? "check" : "alert")}<div>
-      <strong>${health && health.status ? "API reachable" : "Unexpected health response"}</strong> in ${esc(formatNumber(test.ms, 0))} ms (HTTP ${esc(String(test.status))}).
-      ${health ? `<div class="kv" style="margin-top:var(--s2)">
-        ${Object.entries(health).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `<div><span class="kv-key">${esc(titleCase(k))}</span><span class="kv-val">${esc(String(v))}</span></div>`).join("")}
-      </div>` : `<div style="margin-top:var(--s1)">${esc(test.note || "No JSON body.")}</div>`}
-      ${test.note && health ? `<div style="margin-top:var(--s1)">${esc(test.note)}</div>` : ""}
-    </div></div>` : ""}
-    ${state.savedAt ? `<p class="field-hint" style="margin-top:var(--s3)">Last saved ${esc(formatDate(state.savedAt))}. Changing the owner reloads every view for the new identity.</p>` : ""}
-  </div>`;
+    </fieldset>
+    <p id="connection-result" role="status"></p>
+  </form>`;
 }
 
 function renderRuntime() {
@@ -310,22 +266,22 @@ function renderRuntime() {
     <div class="grid-3">
       <div class="stat ${health ? "accent" : "warn"}">
         <p class="stat-label">Health</p>
-        <p class="stat-value" style="font-size:var(--fs-lg)">${esc(health ? (health.status || "ok") : "unreachable")}</p>
-        <p class="stat-sub">${health ? `${esc(health.service || health.app || "MIE API")} ${esc(health.version || "")}${health.uptime_seconds != null ? ` · up ${esc(formatDuration(health.uptime_seconds * 1000))}` : health.uptime != null ? ` · up ${esc(String(health.uptime))}` : ""}` : esc(errs.health ? errs.health.message || "GET /health failed" : "No /health response")}</p>
+        <p class="u-text-lg stat-value">${esc(health ? (health.status || "ok") : "unreachable")}</p>
+        <p class="stat-sub">${health ? `${esc(health.app_name || "MIE API")} ${esc(health.version || "")}${health.uptime_seconds != null ? ` · up ${esc(formatDuration(health.uptime_seconds))}` : health.uptime != null ? ` · up ${esc(String(health.uptime))}` : ""}` : esc(errs.health ? errs.health.message || "GET /health failed" : "No /health response")}</p>
       </div>
       <div class="stat ${inf && inf.backend_available ? "accent" : "warn"}">
         <p class="stat-label">Inference backend</p>
-        <p class="stat-value" style="font-size:var(--fs-lg)">${inf && inf.backend_available ? esc(inf.backend || inf.backend_name || "available") : "unavailable"}</p>
+        <p class="u-text-lg stat-value">${inf && inf.backend_available ? esc(inf.backend || inf.backend_name || "available") : "unavailable"}</p>
         <p class="stat-sub">${esc(inf ? (inf.reason || inf.backend_reason || (inf.loaded_model ? `loaded: ${inf.loaded_model.model_id || inf.loaded_model}` : "no model loaded")) : "GET /api/v1/inference/status failed")}</p>
       </div>
       <div class="stat">
         <p class="stat-label">Hardware snapshot</p>
-        <p class="stat-value" style="font-size:var(--fs-lg)">${hw ? esc(String(hw.cpu?.cores ?? hw.cpu?.logical_cores ?? hw.cpu_count ?? "—")) + " cores" : "unavailable"}</p>
-        <p class="stat-sub">${hw ? `${esc(formatNumber((hw.memory?.total_bytes ?? hw.memory?.total ?? 0) / 1073741824, 1))} GB RAM${hw.gpu && hw.gpu.available ? " · GPU detected" : " · CPU only"}` : "GET /api/v1/system/hardware failed"}</p>
+        <p class="u-text-lg stat-value">${hw ? esc(String(hw.cpu?.logical_cores ?? "—")) + " threads" : "unavailable"}</p>
+        <p class="stat-sub">${hw ? `${esc(formatNumber(hw.memory?.total_gb, 1))} GB RAM${hw.gpu && hw.gpu.available ? " · GPU detected" : " · CPU only"}` : "GET /api/v1/system/hardware failed"}</p>
       </div>
     </div>
-    ${errCount ? `<div class="callout warn" style="margin-top:var(--s4)">${icon("alert")}<div><strong>Some runtime endpoints failed.</strong><ul style="margin:var(--s1) 0 0 var(--s4)">${Object.entries(errs).map(([k, e]) => `<li><code>${esc(k)}</code>: ${esc(e.message || String(e))}</li>`).join("")}</ul></div></div>` : ""}
-    <p class="field-hint" style="margin-top:var(--s4)">These values come from <code>GET /health</code>, <code>/api/v1/inference/status</code> and <code>/api/v1/system/hardware</code>. Nothing here is cached beyond the last successful response in this tab.</p>
+    ${errCount ? `<div class="u-mt-4 callout warn">${icon("alert")}<div><strong>Some runtime endpoints failed.</strong><ul class="u-list-indent">${Object.entries(errs).map(([k, e]) => `<li><code>${esc(k)}</code>: ${esc(e.message || String(e))}</li>`).join("")}</ul></div></div>` : ""}
+
   </div>`;
 }
 
@@ -351,7 +307,7 @@ function renderPolicy() {
         </tr>`;
       }).join("")}</tbody>
     </table></div>
-    <div class="callout" style="margin-top:var(--s4)">${icon("lock")}<div><strong>Hard limits:</strong> shell access ${p.shell_access ? "enabled" : "disabled"} · network access ${p.network_access ? "enabled" : "disabled"}. Model-generated shell commands are never executed, and tool output is treated as untrusted input.</div></div>`;
+    <div class="u-mt-4 callout">${icon("lock")}<div><strong>Hard limits:</strong> shell access ${p.shell_access ? "enabled" : "disabled"} · network access ${p.network_access ? "enabled" : "disabled"}. Model-generated shell commands are never executed, and tool output is treated as untrusted input.</div></div>`;
   }
 
   let dirsHTML;
@@ -360,33 +316,33 @@ function renderPolicy() {
   else if (!d) dirsHTML = emptyHTML("folder", "No directory data", "The engine returned no approved directory list for this owner.");
   else {
     const rows = d.directories.map((dir) => `<tr>
-      <td style="overflow-wrap:anywhere"><code>${esc(dir.path)}</code></td>
+      <td class="u-break-anywhere"><code>${esc(dir.path)}</code></td>
       <td>${esc(formatDate(dir.created_at))}</td>
       <td><button class="btn btn-sm btn-danger" type="button" data-action="remove-directory" data-id="${esc(dir.directory_id)}" ${state.busyDir === dir.directory_id ? "disabled" : ""}>${icon("trash", "icon-sm")}<span>${state.busyDir === dir.directory_id ? "Removing…" : "Remove"}</span></button></td>
     </tr>`).join("");
-    dirsHTML = `${d.global_directories && d.global_directories.length ? `<p class="field-hint" style="margin-bottom:var(--s3)">Global tool directory: ${d.global_directories.map((x) => `<code>${esc(x)}</code>`).join(", ")}</p>` : ""}
+    dirsHTML = `${d.global_directories && d.global_directories.length ? `<p class="u-mb-3 field-hint">Global tool directory: ${d.global_directories.map((x) => `<code>${esc(x)}</code>`).join(", ")}</p>` : ""}
       ${d.directories.length ? `<div class="table-wrap"><table class="data">
         <thead><tr><th>Approved directory</th><th>Approved at</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>` : emptyHTML("folder", "No directories approved for this owner", "Add a directory to let file_metadata and document_reader read files inside it. Each addition needs your explicit approval.")}
-      <div style="margin-top:var(--s4)"><button class="btn btn-accent btn-sm" type="button" data-action="add-directory">${icon("plus", "icon-sm")}<span>Approve a directory</span></button></div>`;
+      <div class="u-mt-4"><button class="btn btn-accent btn-sm" type="button" data-action="add-directory">${icon("plus", "icon-sm")}<span>Approve a directory</span></button></div>`;
   }
 
   host.innerHTML = `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">GET/PUT /api/v1/tools/permissions · owner ${esc(owner())}</p><p class="panel-title">Tool permissions</p></div>
+      <div><p class="panel-title">Tool permissions</p></div>
       <button class="btn btn-sm" type="button" data-action="policy-reload">${icon("refresh", "icon-sm")}<span>Reload policy</span></button>
     </div>
     ${permHTML}
-    ${state.permsError && p ? `<div style="margin-top:var(--s3)">${errorHTML(state.permsError, { compact: true })}</div>` : ""}
+    ${state.permsError && p ? `<div class="u-mt-3">${errorHTML(state.permsError, { compact: true })}</div>` : ""}
   </div>
   <div class="panel" id="set-directories">
     <div class="panel-head">
-      <div><p class="kicker">GET/POST/DELETE /api/v1/tools/directories · owner ${esc(owner())}</p><p class="panel-title">Approved directories</p></div>
+      <div><p class="panel-title">Approved directories</p></div>
       <span class="badge">${d ? esc(String(d.count ?? d.directories.length)) : "…"} approved</span>
     </div>
     ${dirsHTML}
-    ${state.dirsError && d ? `<div style="margin-top:var(--s3)">${errorHTML(state.dirsError, { compact: true })}</div>` : ""}
+    ${state.dirsError && d ? `<div class="u-mt-3">${errorHTML(state.dirsError, { compact: true })}</div>` : ""}
   </div>`;
 }
 
@@ -396,8 +352,8 @@ function render() {
   if (!root) return;
   if (!root.querySelector("#set-connection")) {
     root.innerHTML = `<div id="set-connection"></div><div id="set-runtime"></div><div id="set-policy" class="stack-lg"></div>`;
+    renderConnection();
   }
-  renderConnection();
   renderRuntime();
   renderPolicy();
 }
@@ -420,16 +376,16 @@ function bind() {
       btn.setAttribute("aria-pressed", String(show));
       btn.querySelector("span").textContent = show ? "Hide" : "Show";
     } else if (action === "clear-token") {
-      setToken("");
       const input = section.querySelector("#set-token");
       if (input) {
         input.value = "";
         input.dataset.dirty = "true";
       }
-      toast("Token cleared", { tone: "ok", sub: "It will be removed when you save the connection." });
-      renderConnection();
+      input.placeholder = getToken("") ? "Use local server token" : "No token set";
+      btn.disabled = true;
+      feedback("Save to remove the manual token from this tab.");
     } else if (action === "test-connection") {
-      await testConnection(connectionValues());
+      await testConnection(btn.form);
     } else if (action === "refresh-runtime" || action === "refresh-global") {
       await ctxRef.refreshGlobal();
       renderRuntime();
@@ -444,10 +400,15 @@ function bind() {
   section.addEventListener("submit", (event) => {
     if (event.target.id !== "connection-form") return;
     event.preventDefault();
-    saveConnection(connectionValues(), event.target);
+    saveConnection(event.target);
   });
   section.addEventListener("input", (event) => {
-    if (event.target.id === "set-token") event.target.dataset.dirty = "true";
+    if (event.target.form?.id !== "connection-form") return;
+    feedback("");
+    if (event.target.id === "set-token") {
+      event.target.dataset.dirty = "true";
+      section.querySelector('[data-action="clear-token"]').disabled = !event.target.value;
+    }
   });
   section.addEventListener("change", async (event) => {
     const box = event.target.closest('[data-action="perm-toggle"]');

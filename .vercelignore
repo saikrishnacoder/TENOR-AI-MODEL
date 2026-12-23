@@ -17,6 +17,8 @@ mini-ai-model/data/
 # Test and editor-only files
 tests/
 mini-ai-model/tests/
+mini-ai-model/test_tmp/
+mini-ai-model/.pytest_tmp/
 .mlai/
 **/__pycache__/
 **/*.py[cod]

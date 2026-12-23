@@ -33,8 +33,8 @@ function renderStatusCards() {
   return `<div class="grid-4">
     <div class="stat accent"><p class="stat-label">Documents</p><p class="stat-value">${esc(String(s.document_count ?? state.documents.length))}</p><p class="stat-sub">owner ${esc(s.owner_id || ctxRef.owner())}</p></div>
     <div class="stat"><p class="stat-label">Indexed chunks</p><p class="stat-value">${esc(String(s.chunk_count ?? "—"))}</p><p class="stat-sub">vector + lexical index</p></div>
-    <div class="stat"><p class="stat-label">Embedding model</p><p class="stat-value" style="font-size:var(--fs-sm);overflow-wrap:anywhere">${esc(s.embedding_model || "—")}</p><p class="stat-sub">${esc(s.embedding_backend || "—")} · ${esc(String(s.embedding_dimension ?? "—"))} dims</p></div>
-    <div class="stat"><p class="stat-label">Storage</p><p class="stat-value" style="font-size:var(--fs-sm);overflow-wrap:anywhere">${esc(s.storage_path || "—")}</p><p class="stat-sub">original files: ${esc(s.files_path || "—")}</p></div>
+    <div class="stat"><p class="stat-label">Embedding model</p><p class="u-break-anywhere u-text-sm stat-value">${esc(s.embedding_model || "—")}</p><p class="stat-sub">${esc(s.embedding_backend || "—")} · ${esc(String(s.embedding_dimension ?? "—"))} dims</p></div>
+    <div class="stat"><p class="stat-label">Storage</p><p class="u-break-anywhere u-text-sm stat-value">${esc(s.storage_path || "—")}</p><p class="stat-sub">original files: ${esc(s.files_path || "—")}</p></div>
   </div>`;
 }
 
@@ -59,7 +59,7 @@ function renderUploadAndDocs() {
                 </span>
                 <span class="doc-meta"><span>${esc(d.embedding_model || "")}</span><span>id ${esc(d.document_id)}</span></span>
               </div>
-              <div class="row-actions" style="flex-wrap:wrap">
+              <div class="u-wrap row-actions">
                 <button class="btn btn-sm" type="button" data-action="doc-detail" data-id="${esc(d.document_id)}">Inspect</button>
                 <button class="btn btn-sm" type="button" data-action="reindex-doc" data-id="${esc(d.document_id)}">Reindex</button>
                 <button class="btn btn-sm btn-danger" type="button" data-action="delete-doc" data-id="${esc(d.document_id)}" aria-label="Delete ${esc(d.filename)}">${icon("trash", "icon-sm")}</button>
@@ -68,11 +68,11 @@ function renderUploadAndDocs() {
             .join("")}</div>`;
   return `<div class="grid-side">
     <div class="panel stack-lg">
-      <div class="panel-head" style="margin-bottom:0"><div><p class="kicker">GET /api/v1/knowledge/documents</p><p class="panel-title">Documents</p></div><span class="badge">${esc(String(state.documents.length))} stored</span></div>
+      <div class="u-mb-0 panel-head"><div><p class="panel-title">Documents</p></div><span class="badge">${esc(String(state.documents.length))} stored</span></div>
       ${list}
     </div>
     <div class="panel">
-      <div class="panel-head"><div><p class="kicker">POST /api/v1/knowledge/documents</p><p class="panel-title">Upload document</p></div></div>
+      <div class="panel-head"><div><p class="panel-title">Upload document</p></div></div>
       <form id="upload-form" class="form-grid" novalidate>
         <div class="field">
           <label for="kb-file">File (PDF, TXT, Markdown, DOCX, CSV)</label>
@@ -85,7 +85,7 @@ function renderUploadAndDocs() {
         </div>
       </form>
       ${uploadError}
-      <div class="callout" style="margin-top:var(--s4)">${icon("shield")}<div><strong>Owner isolation.</strong> Only documents uploaded under <code>${esc(ctxRef.owner())}</code> are listed or retrieved. Unsupported and corrupted files return a named error.</div></div>
+      <div class="u-mt-4 callout">${icon("shield")}<div><strong>Owner isolation.</strong> Only documents uploaded under <code>${esc(ctxRef.owner())}</code> are listed or retrieved. Unsupported and corrupted files return a named error.</div></div>
     </div>
   </div>`;
 }
@@ -122,7 +122,7 @@ function renderRetrieveResult() {
       <div><p class="kicker">${esc(String(res.candidate_count ?? hits.length))} candidate(s) · ${esc(formatMs(res.elapsed_ms))} · ${esc(res.embedding_model || "embedding model not reported")}</p><p class="panel-title">${res.found ? `${hits.length} passage(s) retrieved` : "No passage matched"}</p></div>
       <span class="badge ${res.found ? "badge-accent" : "badge-warn"}">${res.found ? "found" : "found: false"}</span>
     </div>
-    ${res.note ? `<div class="callout" style="margin-bottom:var(--s3)">${icon("info")}<div>${esc(res.note)}</div></div>` : ""}
+    ${res.note ? `<div class="u-mb-3 callout">${icon("info")}<div>${esc(res.note)}</div></div>` : ""}
     ${hits.length ? `<div class="stack-lg">${hits.map(renderHit).join("")}</div>` : emptyHTML("search", "Nothing retrieved", "No stored chunk for this owner passed the score threshold. Try a broader query or upload a relevant document.")}
   </div>`;
 }
@@ -131,7 +131,7 @@ function renderRetrieveTab() {
   const r = state.retrieve;
   return `<div class="grid-side">
     <div class="panel">
-      <div class="panel-head"><div><p class="kicker">POST /api/v1/knowledge/retrieve</p><p class="panel-title">Retrieval test</p></div></div>
+      <div class="panel-head"><div><p class="panel-title">Retrieval test</p></div></div>
       <form id="retrieve-form" class="form-grid" novalidate>
         <div class="field">
           <label for="ret-query">Query</label>
@@ -163,15 +163,15 @@ function renderAskResult() {
   const warnings = Array.isArray(res.citation_warnings) ? res.citation_warnings : [];
   const invalid = Array.isArray(res.invalid_citations) ? res.invalid_citations : [];
   const factsHtml = facts.length
-    ? `<div class="citation-body" style="display:grid;gap:var(--s2)">${facts
-        .map((f, i) => `<div><span class="chip chip-accent">${esc(f.source_id || `S${i + 1}`)}</span> <strong>${esc(f.filename || f.document_id || "document")}</strong>${f.locator ? ` · ${esc(f.locator)}` : ""} <span class="hint">score ${esc(formatNumber(f.score, 3))}</span><p style="margin-top:4px">${esc(f.passage)}</p></div>`)
+    ? `<div class="u-stack-sm citation-body">${facts
+        .map((f, i) => `<div><span class="chip chip-accent">${esc(f.source_id || `S${i + 1}`)}</span> <strong>${esc(f.filename || f.document_id || "document")}</strong>${f.locator ? ` · ${esc(f.locator)}` : ""} <span class="hint">score ${esc(formatNumber(f.score, 3))}</span><p class="u-mt-1">${esc(f.passage)}</p></div>`)
         .join("")}</div>`
     : `<p class="hint">No passages were retrieved for this query, so there are no source facts to show.</p>`;
   let conclusion = "";
   if (res.model_generated && res.model_answer) {
     conclusion = `<div class="answer-model">
       <div class="answer-heading">${icon("terminal", "icon-sm")} Model-generated conclusion — grounded in the passages above</div>
-      <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(res.model_answer)}</p>
+      <p class="u-break-anywhere u-pre-wrap">${esc(res.model_answer)}</p>
       <div class="citation-foot">
         <span>model ${esc(res.generation_model_id || "—")}</span>
         ${res.cited_source_ids && res.cited_source_ids.length ? `<span>cited ${esc(res.cited_source_ids.join(", "))}</span>` : `<span>no source IDs cited</span>`}
@@ -194,7 +194,7 @@ function renderAskResult() {
         ${factsHtml}
       </div>
       ${conclusion}
-      ${cites.length ? `<details><summary class="field-label" style="cursor:pointer;min-height:32px;display:flex;align-items:center">Citations returned by the API (${cites.length})</summary><pre class="code-block" style="margin-top:var(--s2)">${esc(JSON.stringify(cites, null, 2))}</pre></details>` : ""}
+      ${cites.length ? `<details><summary class="u-summary-toggle field-label">Citations returned by the API (${cites.length})</summary><pre class="u-mt-2 code-block">${esc(JSON.stringify(cites, null, 2))}</pre></details>` : ""}
       ${warnings.length || invalid.length ? `<div class="callout warn">${icon("alert")}<div>${warnings.map((w) => `<div>${esc(typeof w === "string" ? w : JSON.stringify(w))}</div>`).join("")}${invalid.length ? `<div>Invalid citation IDs: ${esc(invalid.join(", "))}</div>` : ""}</div></div>` : ""}
       <div class="tape-meta"><span>total <strong>${esc(formatMs(res.elapsed_ms))}</strong></span><span>retrieval <strong>${esc(formatMs(res.retrieval_elapsed_ms))}</strong></span><span>generation <strong>${res.generation_elapsed_ms === null || res.generation_elapsed_ms === undefined ? "not run" : esc(formatMs(res.generation_elapsed_ms))}</strong></span><span>prompt <strong>${esc(res.prompt_version || "—")}</strong></span></div>
     </div>
@@ -204,7 +204,7 @@ function renderAskResult() {
 function renderAskTab() {
   const a = state.ask;
   return `<div class="panel">
-    <div class="panel-head"><div><p class="kicker">POST /api/v1/knowledge/ask</p><p class="panel-title">Ask a grounded question</p></div></div>
+    <div class="panel-head"><div><p class="panel-title">Ask a grounded question</p></div></div>
     <form id="ask-form" class="form-grid" novalidate>
       <div class="field">
         <label for="ask-query">Question</label>
@@ -237,9 +237,9 @@ function render() {
   else body = renderAskTab();
   root.innerHTML = `
     ${renderStatusCards()}
-    <div class="panel" style="padding:var(--s3) var(--s4)">
-      <div class="panel-head" style="margin-bottom:0;align-items:center">
-        <div><p class="kicker" style="margin:0">Knowledge workspace</p></div>
+    <div class="u-compact-panel panel">
+      <div class="u-mb-0 u-align-center panel-head">
+        <div><p class="u-m-0 kicker">Knowledge workspace</p></div>
         <div class="segmented" role="group" aria-label="Knowledge sections">${tabs.map(([k, l]) => `<button type="button" data-action="set-tab" data-tab="${k}" aria-pressed="${state.tab === k}">${esc(l)}</button>`).join("")}</div>
       </div>
     </div>
@@ -333,7 +333,7 @@ async function showDocDetail(id) {
     const doc = await api(`/api/v1/knowledge/documents/${encodeURIComponent(id)}`, { query: { owner_id: ctxRef.owner() } });
     openModal({
       title: doc.title || doc.filename || "Document",
-      kicker: "GET /api/v1/knowledge/documents/{document_id}",
+      kicker: "MIE Studio",
       bodyHTML: `<dl class="kv">
           <dt>Document ID</dt><dd class="mono">${esc(doc.document_id)}</dd>
           <dt>Owner</dt><dd class="mono">${esc(doc.owner_id)}</dd>
@@ -342,7 +342,7 @@ async function showDocDetail(id) {
           <dt>Size</dt><dd>${esc(formatBytes(doc.size_bytes))}</dd>
           <dt>Chunks</dt><dd>${esc(String(doc.chunk_count))}</dd>
           <dt>Embedding</dt><dd>${esc(doc.embedding_model || "—")}</dd>
-          <dt>SHA-256</dt><dd class="mono" style="font-size:var(--fs-xs)">${esc(doc.sha256 || "—")}</dd>
+          <dt>SHA-256</dt><dd class="u-text-xs mono">${esc(doc.sha256 || "—")}</dd>
           <dt>Created</dt><dd>${esc(formatDate(doc.created_at))}</dd>
           <dt>Updated</dt><dd>${esc(formatDate(doc.updated_at))}</dd>
         </dl>

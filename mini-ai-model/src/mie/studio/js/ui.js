@@ -107,21 +107,21 @@ export function emptyHTML(iconName, title, text, action = "") {
   </div>`;
 }
 
-export function skeletonBlock(height = 120) {
-  return `<div class="skeleton-block" style="height:${Number(height)}px"></div>`;
+export function skeletonBlock() {
+  return `<div class="skeleton-block"></div>`;
 }
 
 export function skeletonPanel(lines = 4) {
   const widths = [92, 74, 84, 58, 66, 48, 80];
   return `<div class="panel" aria-hidden="true">
     <div class="skeleton-grid">
-      ${Array.from({ length: lines }, (_, i) => `<div class="skeleton-line" style="width:${widths[i % widths.length]}%"></div>`).join("")}
+      ${Array.from({ length: lines }, (_, i) => `<div class="skeleton-line u-skeleton-${widths[i % widths.length]}"></div>`).join("")}
     </div>
   </div>`;
 }
 
 export function skeletonCards(count = 3) {
-  return `<div class="grid-3" aria-hidden="true">${Array.from({ length: count }, () => `<div class="panel"><div class="skeleton-grid"><div class="skeleton-line" style="width:42%"></div><div class="skeleton-line" style="width:88%"></div><div class="skeleton-line" style="width:64%"></div><div class="skeleton-line" style="width:34%"></div></div></div>`).join("")}</div>`;
+  return `<div class="grid-3" aria-hidden="true">${Array.from({ length: count }, () => `<div class="panel"><div class="skeleton-grid"><div class="u-skeleton-42 skeleton-line"></div><div class="u-skeleton-88 skeleton-line"></div><div class="u-skeleton-64 skeleton-line"></div><div class="u-skeleton-34 skeleton-line"></div></div></div>`).join("")}</div>`;
 }
 
 export function loadingLabel(text = "Loading from the local API…") {
@@ -167,8 +167,7 @@ export async function copyText(text, label = "Copied to clipboard") {
   } catch {
     const area = document.createElement("textarea");
     area.value = String(text ?? "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
+    area.className = "u-clipboard-source";
     document.body.appendChild(area);
     area.select();
     try {

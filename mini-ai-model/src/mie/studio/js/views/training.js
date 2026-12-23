@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { downloadExport } from "../download.js";
 import {
   esc, icon, errorHTML, emptyHTML, pill, skeletonPanel, formatDate, formatBytes, formatNumber,
   formatMs, formatDuration, titleCase, toast, openModal, confirmAction, fieldError, setBusy,
@@ -23,9 +24,9 @@ const DEFAULT_CONFIG = {
 };
 
 const CONFIG_FIELDS = [
-  ["lora_rank", "LoRA rank", "int", "Rank of the low-rank adapter (1–128)."],
+  ["lora_rank", "LoRA rank", "int", "Rank of the low-rank adapter (1–64)."],
   ["lora_alpha", "LoRA alpha", "float", "Scaling factor applied to the adapter."],
-  ["lora_dropout", "LoRA dropout", "float", "Dropout applied inside adapter layers (0–0.9)."],
+  ["lora_dropout", "LoRA dropout", "float", "Dropout applied inside adapter layers (0–0.5)."],
   ["learning_rate", "Learning rate", "float", "Optimiser step size."],
   ["epochs", "Epochs", "int", "Passes over the training split."],
   ["batch_size", "Batch size", "int", "Examples per optimisation step."],
@@ -103,7 +104,7 @@ function schedulePoll() {
   state.pollTimer = setTimeout(async () => {
     state.pollTimer = null;
     if (!section || section.hidden || !state.run) return;
-    await loadRunDetail(state.run.run_id, { quiet: true, keepLogs: true });
+    await loadRunDetail(state.run.run_id, { quiet: true });
     schedulePoll();
   }, 1500);
 }
@@ -155,7 +156,7 @@ async function loadRunsOnly() {
   }
 }
 
-async function loadRunDetail(runId, { quiet = false, keepLogs = false } = {}) {
+async function loadRunDetail(runId, { quiet = false } = {}) {
   if (!runId) return;
   if (!quiet) {
     state.runLoading = true;
@@ -167,14 +168,16 @@ async function loadRunDetail(runId, { quiet = false, keepLogs = false } = {}) {
   const o = owner();
   try {
     const run = await api(`/api/v1/training/runs/${encodeURIComponent(runId)}`, { query: { owner_id: o } });
+    if (state.selectedRunId !== runId) return;
     state.run = run;
     state.runError = null;
     const idx = state.runs.findIndex((r) => r.run_id === runId);
     if (idx >= 0) state.runs[idx] = run;
     const [cp, logs] = await Promise.allSettled([
       api(`/api/v1/training/runs/${encodeURIComponent(runId)}/checkpoints`, { query: { owner_id: o } }),
-      (keepLogs && state.logs.length) ? Promise.resolve(null) : api(`/api/v1/training/runs/${encodeURIComponent(runId)}/logs`, { query: { owner_id: o, limit: 300 } }),
+      api(`/api/v1/training/runs/${encodeURIComponent(runId)}/logs`, { query: { owner_id: o, limit: 300 } }),
     ]);
+    if (state.selectedRunId !== runId) return;
     if (cp.status === "fulfilled") {
       state.checkpoints = cp.value.items || [];
       state.checkpointsError = null;
@@ -188,9 +191,9 @@ async function loadRunDetail(runId, { quiet = false, keepLogs = false } = {}) {
       state.logsError = logs.reason;
     }
   } catch (err) {
-    if (!quiet) state.runError = err;
+    if (!quiet && state.selectedRunId === runId) state.runError = err;
   } finally {
-    state.runLoading = false;
+    if (state.selectedRunId === runId) state.runLoading = false;
   }
   render();
 }
@@ -214,7 +217,7 @@ async function selectRun(runId) {
 function openRegisterDataset() {
   openModal({
     title: "Register a dataset",
-    kicker: "POST /api/v1/training/datasets",
+    kicker: "MIE Studio",
     submitLabel: "Register dataset",
     bodyHTML: `<div class="form-grid">
       <div class="field">
@@ -289,7 +292,7 @@ function openPreview(datasetId) {
   const ds = state.datasets.find((d) => d.dataset_id === datasetId);
   openModal({
     title: `Preview — ${ds ? ds.name : datasetId}`,
-    kicker: "GET /api/v1/training/datasets/{id}/preview?limit=5&style=chat",
+    kicker: "MIE Studio",
     submitLabel: "Close",
     cancelLabel: "Dismiss",
     size: "modal-lg",
@@ -303,10 +306,10 @@ function openPreview(datasetId) {
           query: { owner_id: owner(), limit: 5, style: "chat" },
         });
         const examples = preview.examples || [];
-        body.innerHTML = `<p class="field-hint" style="margin-bottom:var(--s3)">Showing ${examples.length} of ${preview.total_examples} examples, formatted as <code>${esc(preview.format_style || "chat")}</code>.</p>
-          ${examples.length ? examples.map((ex, i) => `<div class="panel" style="margin-bottom:var(--s3);background:var(--surface-inset)">
-            <p class="kicker" style="margin-bottom:var(--s2)">Example ${i + 1}</p>
-            <div class="code-block" style="margin:0"><pre>${esc(typeof ex === "string" ? ex : JSON.stringify(ex, null, 2))}</pre></div>
+        body.innerHTML = `<p class="u-mb-3 field-hint">Showing ${examples.length} of ${preview.total_examples} examples, formatted as <code>${esc(preview.format_style || "chat")}</code>.</p>
+          ${examples.length ? examples.map((ex, i) => `<div class="u-inset u-mb-3 panel">
+            <p class="u-mb-2 kicker">Example ${i + 1}</p>
+            <div class="u-m-0 code-block"><pre>${esc(typeof ex === "string" ? ex : JSON.stringify(ex, null, 2))}</pre></div>
           </div>`).join("") : `<p class="muted">No preview examples were returned for this dataset.</p>`}`;
       } catch (err) {
         body.innerHTML = errorHTML(err, { compact: true });
@@ -334,7 +337,7 @@ function openCreateRun() {
     </div>`).join("");
   openModal({
     title: "Plan a training run",
-    kicker: "POST /api/v1/training/runs",
+    kicker: "MIE Studio",
     submitLabel: "Create planned run",
     size: "modal-lg",
     bodyHTML: `<div class="form-grid">
@@ -362,7 +365,7 @@ function openCreateRun() {
         <p class="field-hint">The base weights are never modified; only the adapter is trained.</p>
       </div>
       <div class="callout">${icon("info")}<div>Creating a run only plans it. Nothing trains until you press <strong>Start</strong> on the run.</div></div>
-      <p class="kicker" style="margin-top:var(--s2)">Training configuration</p>
+      <p class="u-mt-2 kicker">Training configuration</p>
       <div class="form-grid cols-2">${configInputs}</div>
       <p class="field-error" data-error-for="config"></p>
     </div>`,
@@ -465,13 +468,11 @@ async function startRun(run) {
     });
     const idx = state.runs.findIndex((r) => r.run_id === run.run_id);
     if (idx >= 0) state.runs[idx] = started;
-    state.run = started;
     toast("Run queued", { tone: "ok", sub: "Progress and logs refresh automatically." });
-    await loadRunDetail(run.run_id, { quiet: true });
-    schedulePoll();
+    await selectRun(started.run_id);
   } catch (err) {
     toast("Could not start run", { tone: "error", sub: err.message });
-    await loadRunDetail(run.run_id, { quiet: true });
+    if (state.selectedRunId === run.run_id) await loadRunDetail(run.run_id, { quiet: true });
   } finally {
     state.busyActions.delete("start");
     render();
@@ -479,20 +480,22 @@ async function startRun(run) {
 }
 
 async function exportAdapter(run, step) {
-  state.busyActions.add(`export-${step}`);
+  const key = `export-${step ?? ""}`;
+  if (!run || run.status !== "completed" || state.busyActions.has(key)) return;
+  state.busyActions.add(key);
   state.exportError = null;
   render();
   try {
     const body = { owner_id: owner() };
     if (step !== null && step !== undefined) body.checkpoint_step = step;
     const result = await api(`/api/v1/training/runs/${encodeURIComponent(run.run_id)}/export`, { method: "POST", body });
-    state.exportResult = result;
+    if (state.selectedRunId === result.run_id) state.exportResult = result;
     toast("Adapter exported", { tone: "ok", sub: `${result.filename} · ${formatBytes(result.size_bytes)}` });
   } catch (err) {
-    state.exportError = err;
+    if (state.selectedRunId === run.run_id) state.exportError = err;
     toast("Export failed", { tone: "error", sub: err.message });
   } finally {
-    state.busyActions.delete(`export-${step}`);
+    state.busyActions.delete(key);
     render();
   }
 }
@@ -535,7 +538,7 @@ function renderStatus() {
   return `<div class="grid-3">
       <div class="stat ${hw.gpu_available ? "accent" : "warn"}">
         <p class="stat-label">Compute</p>
-        <p class="stat-value" style="font-size:var(--fs-lg)">${esc(gpu)}</p>
+        <p class="u-text-lg stat-value">${esc(gpu)}</p>
         <p class="stat-sub">${hw.gpu_vram_total_mb ? `${formatNumber(hw.gpu_vram_total_mb, 0)} MB VRAM total` : "CPU-only training remains available through the tiny demonstrator"}</p>
       </div>
       <div class="stat">
@@ -551,16 +554,16 @@ function renderStatus() {
     </div>
     <div class="panel">
       <div class="panel-head">
-        <div><p class="kicker">GET /api/v1/training/status</p><p class="panel-title">Runtime &amp; storage</p></div>
+        <div><p class="panel-title">Runtime &amp; storage</p></div>
         <button class="btn btn-sm" type="button" data-action="copy-text" data-copy="${esc(st.training_directory)}">${icon("copy", "icon-sm")}<span>Copy path</span></button>
       </div>
       <div class="kv">
-        <div><span class="kv-key">Training directory</span><span class="kv-val" style="overflow-wrap:anywhere">${esc(st.training_directory || "—")}</span></div>
-        <div><span class="kv-key">Optional runtime</span><span class="kv-val" style="display:flex;gap:var(--s1);flex-wrap:wrap">${runtimeChips || "—"}</span></div>
+        <div><span class="kv-key">Training directory</span><span class="u-break-anywhere kv-val">${esc(st.training_directory || "—")}</span></div>
+        <div><span class="kv-key">Optional runtime</span><span class="u-tight-actions kv-val">${runtimeChips || "—"}</span></div>
         ${hw.cpu_count ? `<div><span class="kv-key">CPU cores</span><span class="kv-val">${esc(String(hw.cpu_count))}</span></div>` : ""}
         ${hw.system_ram_gb ? `<div><span class="kv-key">System RAM</span><span class="kv-val">${esc(String(hw.system_ram_gb))} GB</span></div>` : ""}
       </div>
-      ${warnings.length ? `<div class="callout warn" style="margin-top:var(--s4)">${icon("alert")}<div><strong>Environment warnings.</strong><ul style="margin:var(--s1) 0 0 var(--s4)">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div></div>` : ""}
+      ${warnings.length ? `<div class="u-mt-4 callout warn">${icon("alert")}<div><strong>Environment warnings.</strong><ul class="u-list-indent">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div></div>` : ""}
     </div>`;
 }
 
@@ -574,7 +577,7 @@ function renderDatasetsTab() {
       <td>${pill(d.status || (v.valid ? "valid" : "invalid"), d.status === "valid" || v.valid ? "Valid" : "Invalid")}</td>
       <td><span class="chip">${esc(d.licence)}</span><br><span class="field-hint">${esc(truncate(d.source || "—", 44))}</span></td>
       <td>${esc(formatDate(d.created_at))}</td>
-      <td><div style="display:flex;gap:var(--s1);flex-wrap:wrap">
+      <td><div class="u-tight-actions">
         <button class="btn btn-sm" type="button" data-action="preview-dataset" data-id="${esc(d.dataset_id)}">${icon("file", "icon-sm")}<span>Preview</span></button>
         <button class="btn btn-sm" type="button" data-action="validate-dataset" data-id="${esc(d.dataset_id)}">${icon("check", "icon-sm")}<span>Validate</span></button>
       </div></td>
@@ -583,14 +586,14 @@ function renderDatasetsTab() {
   const issues = state.datasets.filter((d) => d.validation && (!d.validation.valid || (d.validation.warnings || []).length));
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">GET /api/v1/training/datasets</p><p class="panel-title">Registered datasets</p></div>
+      <div><p class="panel-title">Registered datasets</p></div>
       <button class="btn btn-accent" type="button" data-action="register-dataset">${icon("plus", "icon-sm")}<span>Register dataset</span></button>
     </div>
     ${state.datasetsLoading ? skeletonPanel(4) : rows ? `<div class="table-wrap"><table class="data">
       <thead><tr><th>Dataset</th><th class="num">Records</th><th>Status</th><th>Licence &amp; source</th><th>Registered</th><th>Actions</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>` : emptyHTML("layers", "No datasets registered yet", "Upload a small JSONL, JSON, CSV, TXT or Markdown file with its licence and source so runs can track provenance.", `<button class="btn btn-accent" type="button" data-action="register-dataset">${icon("plus", "icon-sm")}<span>Register the first dataset</span></button>`)}
-    ${issues.length && !state.datasetsLoading ? `<div class="callout warn" style="margin-top:var(--s4)">${icon("alert")}<div><strong>Validation notes.</strong>${issues.map((d) => `<div style="margin-top:4px"><strong>${esc(d.name)}</strong>: ${esc([...(d.validation.errors || []), ...(d.validation.warnings || [])].join(" · ") || "not valid")}</div>`).join("")}</div></div>` : ""}
+    ${issues.length && !state.datasetsLoading ? `<div class="u-mt-4 callout warn">${icon("alert")}<div><strong>Validation notes.</strong>${issues.map((d) => `<div class="u-mt-1"><strong>${esc(d.name)}</strong>: ${esc([...(d.validation.errors || []), ...(d.validation.warnings || [])].join(" · ") || "not valid")}</div>`).join("")}</div></div>` : ""}
   </div>`;
 }
 
@@ -618,55 +621,55 @@ function renderRunDetail() {
         <p class="kicker">GET /api/v1/training/runs/{run_id}</p>
         <p class="panel-title">${esc(run.name)} ${pill(run.status)}</p>
       </div>
-      <div style="display:flex;gap:var(--s2);flex-wrap:wrap">
+      <div class="u-inline-actions">
         <button class="btn btn-sm" type="button" data-action="run-refresh">${icon("refresh", "icon-sm")}<span>Reload run</span></button>
         ${canStart ? `<button class="btn btn-accent btn-sm" type="button" data-action="start-run" ${state.busyActions.has("start") ? "disabled" : ""}>${icon("play", "icon-sm")}<span>${state.busyActions.has("start") ? "Starting…" : "Start training"}</span></button>` : ""}
         ${canExport ? `<button class="btn btn-sm" type="button" data-action="export-adapter" data-step="" ${state.busyActions.has("export-") ? "disabled" : ""}>${icon("download", "icon-sm")}<span>Export best adapter</span></button>` : ""}
       </div>
     </div>
-    ${run.error ? `<div class="callout danger" style="margin-bottom:var(--s4)">${icon("alert")}<div><strong>Run failed.</strong> ${esc(run.error)}</div></div>` : ""}
-    ${active ? `<div style="margin-bottom:var(--s4)">
-      <div class="progress ${run.status === "queued" ? "warn" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(String(pct))}" aria-label="Training progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+    ${run.error ? `<div class="u-mb-4 callout danger">${icon("alert")}<div><strong>Run failed.</strong> ${esc(run.error)}</div></div>` : ""}
+    ${active ? `<div class="u-mb-4">
+      <progress class="progress ${run.status === "queued" ? "warn" : ""}" max="100" value="${pct}" aria-label="Training progress"></progress>
       <div class="progress-label"><span>${esc(run.status === "queued" ? "Queued — waiting for a worker" : `Step ${p.current_step ?? 0} / ${p.total_steps ?? cfg.max_steps ?? "?"}`)}</span><span>${esc(formatNumber(pct, 1))}%</span></div>
     </div>` : ""}
     <div class="kv">
-      <div><span class="kv-key">Run ID</span><span class="kv-val" style="display:flex;gap:var(--s1);align-items:center"><code>${esc(run.run_id)}</code><button class="icon-btn icon-btn-sm" type="button" data-action="copy-text" data-copy="${esc(run.run_id)}" aria-label="Copy run ID">${icon("copy", "icon-sm")}</button></span></div>
+      <div><span class="kv-key">Run ID</span><span class="u-inline-pair kv-val"><code>${esc(run.run_id)}</code><button class="icon-btn icon-btn-sm" type="button" data-action="copy-text" data-copy="${esc(run.run_id)}" aria-label="Copy run ID">${icon("copy", "icon-sm")}</button></span></div>
       <div><span class="kv-key">Base model</span><span class="kv-val">${esc(run.base_model_name || run.base_model_id)} · ${esc((run.technique || "").toUpperCase())} rank ${esc(String(cfg.lora_rank ?? "—"))}</span></div>
       <div><span class="kv-key">Licences</span><span class="kv-val"><span class="chip">base: ${esc(run.base_model_licence || "unknown")}</span> <span class="chip">dataset: ${esc(run.dataset_licence || "unknown")}</span></span></div>
       <div><span class="kv-key">Dataset</span><span class="kv-val">${esc(run.dataset_name || run.dataset_id)} · <code title="${esc(run.dataset_sha256 || "")}">${esc((run.dataset_sha256 || "").slice(0, 12) || "—")}</code></span></div>
       <div><span class="kv-key">Device</span><span class="kv-val">${esc(hw.device || "—")}${hw.gpu_name ? ` · ${esc(hw.gpu_name)}` : ""}${hw.required_vram_mb ? ` · needs ~${formatNumber(hw.required_vram_mb, 0)} MB VRAM` : ""}</span></div>
       <div><span class="kv-key">Created</span><span class="kv-val">${esc(formatDate(run.created_at))}${run.started_at ? ` · started ${esc(formatDate(run.started_at))}` : ""}${run.finished_at ? ` · finished ${esc(formatDate(run.finished_at))}` : ""}</span></div>
-      ${run.adapter_path ? `<div><span class="kv-key">Adapter path</span><span class="kv-val" style="overflow-wrap:anywhere">${esc(run.adapter_path)}</span></div>` : ""}
+      ${run.adapter_path ? `<div><span class="kv-key">Adapter path</span><span class="u-break-anywhere kv-val">${esc(run.adapter_path)}</span></div>` : ""}
     </div>
-    ${blocking.length || warnings.length || missing.length ? `<div class="callout warn" style="margin-top:var(--s4)">${icon("alert")}<div>
+    ${blocking.length || warnings.length || missing.length ? `<div class="u-mt-4 callout warn">${icon("alert")}<div>
       <strong>Hardware assessment.</strong>
-      ${blocking.length ? `<div style="margin-top:var(--s1)"><strong>Blocking:</strong> ${esc(blocking.join(" · "))}</div>` : ""}
-      ${missing.length ? `<div style="margin-top:var(--s1)"><strong>Missing packages:</strong> ${esc(missing.join(", "))}</div>` : ""}
-      ${warnings.length ? `<div style="margin-top:var(--s1)">${esc(warnings.join(" · "))}</div>` : ""}
-      ${hw.safe_alternative ? `<div style="margin-top:var(--s1)"><strong>Safe alternative:</strong> ${esc(hw.safe_alternative)}</div>` : ""}
-    </div></div>` : hw.safe_alternative && !hw.compatible ? `<div class="callout warn" style="margin-top:var(--s4)">${icon("alert")}<div><strong>Not compatible as configured.</strong> ${esc(hw.safe_alternative)}</div></div>` : ""}
-    <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s4)">
+      ${blocking.length ? `<div class="u-mt-1"><strong>Blocking:</strong> ${esc(blocking.join(" · "))}</div>` : ""}
+      ${missing.length ? `<div class="u-mt-1"><strong>Missing packages:</strong> ${esc(missing.join(", "))}</div>` : ""}
+      ${warnings.length ? `<div class="u-mt-1">${esc(warnings.join(" · "))}</div>` : ""}
+      ${hw.safe_alternative ? `<div class="u-mt-1"><strong>Safe alternative:</strong> ${esc(hw.safe_alternative)}</div>` : ""}
+    </div></div>` : hw.safe_alternative && !hw.compatible ? `<div class="u-mt-4 callout warn">${icon("alert")}<div><strong>Not compatible as configured.</strong> ${esc(hw.safe_alternative)}</div></div>` : ""}
+    <div class="u-inline-actions u-mt-4">
       <button class="btn btn-sm" type="button" data-action="run-compat" ${state.compatLoading ? "disabled" : ""}>${icon("cpu", "icon-sm")}<span>${state.compatLoading ? "Checking…" : "Re-check hardware for this config"}</span></button>
     </div>
-    ${state.compatError ? `<div style="margin-top:var(--s3)">${errorHTML(state.compatError, { compact: true })}</div>` : ""}
+    ${state.compatError ? `<div class="u-mt-3">${errorHTML(state.compatError, { compact: true })}</div>` : ""}
     ${compat ? renderCompatibility(compat) : ""}
-    ${m ? `<div style="margin-top:var(--s5)">
-      <p class="kicker" style="margin-bottom:var(--s2)">Final metrics (measured on this run)</p>
+    ${m ? `<div class="u-mt-5">
+      <p class="u-mb-2 kicker">Final metrics (measured on this run)</p>
       <div class="grid-3">
         <div class="stat"><p class="stat-label">Validation loss</p><p class="stat-value">${m.val_loss == null ? "—" : esc(formatNumber(m.val_loss, 4))}</p><p class="stat-sub">base ${m.base_val_loss == null ? "—" : esc(formatNumber(m.base_val_loss, 4))}</p></div>
         <div class="stat"><p class="stat-label">Validation perplexity</p><p class="stat-value">${m.val_perplexity == null ? "—" : esc(formatNumber(m.val_perplexity, 2))}</p><p class="stat-sub">base ${m.base_val_perplexity == null ? "—" : esc(formatNumber(m.base_val_perplexity, 2))}</p></div>
         <div class="stat ${Number(m.improvement_vs_base) > 0 ? "accent" : ""}"><p class="stat-label">Improvement vs base</p><p class="stat-value">${m.improvement_vs_base == null ? "—" : esc(formatNumber(m.improvement_vs_base * 100, 1)) + "%"}</p><p class="stat-sub">${esc(String(m.steps_completed ?? 0))} steps · ${esc(formatDuration(m.train_seconds || 0))} train · ${esc(formatDuration(m.eval_seconds || 0))} eval</p></div>
       </div>
-      <div class="kv" style="margin-top:var(--s3)">
+      <div class="u-mt-3 kv">
         <div><span class="kv-key">Trainable parameters</span><span class="kv-val">${esc(Number(m.trainable_parameters || 0).toLocaleString())}</span></div>
         <div><span class="kv-key">Train / validation examples</span><span class="kv-val">${esc(String(m.train_examples ?? "—"))} / ${esc(String(m.validation_examples ?? "—"))}</span></div>
         <div><span class="kv-key">Tokens seen</span><span class="kv-val">${esc(Number(m.tokens_seen || 0).toLocaleString())}</span></div>
         <div><span class="kv-key">Validation accuracy</span><span class="kv-val">${m.val_accuracy == null ? "—" : esc(formatNumber(m.val_accuracy, 4))} ${m.base_val_accuracy == null ? "" : `(base ${esc(formatNumber(m.base_val_accuracy, 4))})`}</span></div>
       </div>
     </div>` : ""}
-    <div style="margin-top:var(--s5)">
-      <div class="panel-head" style="margin-bottom:var(--s2)">
-        <div><p class="kicker">GET /api/v1/training/runs/{run_id}/checkpoints</p><p class="panel-title">Checkpoints</p></div>
+    <div class="u-mt-5">
+      <div class="u-mb-2 panel-head">
+        <div><p class="panel-title">Checkpoints</p></div>
       </div>
       ${state.checkpointsError ? errorHTML(state.checkpointsError, { compact: true }) : state.checkpoints.length ? `<div class="table-wrap"><table class="data">
         <thead><tr><th class="num">Step</th><th class="num">Epoch</th><th>File</th><th class="num">Train loss</th><th class="num">Val loss</th><th class="num">Val acc</th><th>Size</th><th></th></tr></thead>
@@ -678,20 +681,19 @@ function renderRunDetail() {
           <td class="num">${esc(formatNumber(c.val_loss, 4))}</td>
           <td class="num">${esc(formatNumber(c.val_accuracy, 4))}</td>
           <td class="num">${esc(formatBytes(c.size_bytes))}</td>
-          <td><button class="btn btn-sm" type="button" data-action="export-adapter" data-step="${esc(String(c.step))}" ${state.busyActions.has(`export-${c.step}`) ? "disabled" : ""}>${icon("download", "icon-sm")}<span>${state.busyActions.has(`export-${c.step}`) ? "Exporting…" : "Export"}</span></button></td>
+          <td><button class="btn btn-sm" type="button" data-action="export-adapter" data-step="${esc(String(c.step))}" ${!canExport || state.busyActions.has(`export-${c.step}`) ? "disabled" : ""}>${icon("download", "icon-sm")}<span>${state.busyActions.has(`export-${c.step}`) ? "Exporting…" : "Export"}</span></button></td>
         </tr>`).join("")}</tbody>
-      </table></div>` : emptyHTML("box", "No checkpoints yet", "Checkpoints appear here every N steps once the run starts. You can export an adapter from any completed checkpoint.")}
-      ${state.exportError ? `<div style="margin-top:var(--s3)">${errorHTML(state.exportError, { compact: true })}</div>` : ""}
-      ${state.exportResult ? `<div class="callout ok" style="margin-top:var(--s3)">${icon("check")}<div>
+      </table></div>` : emptyHTML("box", "No checkpoints yet", "Checkpoints appear during training. You can export an adapter once the run completes.")}
+      ${state.exportError ? `<div class="u-mt-3">${errorHTML(state.exportError, { compact: true })}</div>` : ""}
+      ${state.exportResult ? `<div class="u-mt-3 callout ok">${icon("check")}<div>
         <strong>Adapter exported:</strong> <code>${esc(state.exportResult.filename)}</code> · ${esc(formatBytes(state.exportResult.size_bytes))} · SHA-256 <code title="${esc(state.exportResult.sha256)}">${esc(state.exportResult.sha256.slice(0, 16))}…</code>
-        <div style="margin-top:var(--s1)">Base licence ${esc(state.exportResult.base_model_licence || "unknown")} · dataset licence ${esc(state.exportResult.dataset_licence || "unknown")}</div>
-        <div style="margin-top:var(--s2)"><a class="btn btn-sm" href="${esc(exportUrl(run.run_id, state.exportResult.filename))}" target="_blank" rel="noopener">${icon("download", "icon-sm")}<span>Download zip</span></a></div>
-        ${ctxRef.config().token ? `<p class="field-hint" style="margin-top:var(--s1)">A bearer token is configured, so this direct link will be rejected — use the API client with the Authorization header to download.</p>` : ""}
+        <div class="u-mt-1">Base licence ${esc(state.exportResult.base_model_licence || "unknown")} · dataset licence ${esc(state.exportResult.dataset_licence || "unknown")}</div>
+        <div class="u-mt-2"><button class="btn btn-sm" type="button" data-action="download-adapter" data-id="${esc(run.run_id)}" data-filename="${esc(state.exportResult.filename)}">${icon("download", "icon-sm")}<span>Download zip</span></button></div>
       </div></div>` : ""}
     </div>
-    <div style="margin-top:var(--s5)">
-      <div class="panel-head" style="margin-bottom:var(--s2)">
-        <div><p class="kicker">GET /api/v1/training/runs/{run_id}/logs</p><p class="panel-title">Training log</p></div>
+    <div class="u-mt-5">
+      <div class="u-mb-2 panel-head">
+        <div><p class="panel-title">Training log</p></div>
         <span class="badge">${state.logs.length} lines</span>
       </div>
       ${state.logsError ? errorHTML(state.logsError, { compact: true }) : state.logs.length ? `<div class="log-list">${state.logs.map((l) => `<div class="log-row" data-level="${esc(l.level)}"><span class="log-time">${esc(formatDate(l.created_at).split(", ").pop() || formatDate(l.created_at))}</span><span class="log-step">${esc(String(l.step ?? ""))}</span><span class="log-msg">${esc(l.message)}</span></div>`).join("")}</div>` : emptyHTML("terminal", "No log lines yet", "The worker writes optimisation and evaluation entries here once the run is queued.")}
@@ -700,37 +702,31 @@ function renderRunDetail() {
 }
 
 function renderCompatibility(c) {
-  return `<div class="callout ${c.compatible ? "ok" : "warn"}" style="margin-top:var(--s3)">${icon(c.compatible ? "check" : "alert")}<div>
+  return `<div class="u-mt-3 callout ${c.compatible ? "ok" : "warn"}">${icon(c.compatible ? "check" : "alert")}<div>
     <strong>${c.compatible ? "Compatible" : "Not compatible"}</strong> — ${esc((c.technique || "").toUpperCase())} on ${esc(c.base_model_id)} via ${esc(c.backend)} on ${esc(c.device)}.
     ${c.required_vram_mb ? ` Estimated VRAM requirement ~${esc(formatNumber(c.required_vram_mb, 0))} MB${c.gpu_vram_free_mb ? ` (free ${esc(formatNumber(c.gpu_vram_free_mb, 0))} MB)` : ""}.` : ""}
-    ${(c.blocking_reasons || []).length ? `<div style="margin-top:var(--s1)"><strong>Blocking:</strong> ${esc(c.blocking_reasons.join(" · "))}</div>` : ""}
-    ${(c.missing_packages || []).length ? `<div style="margin-top:var(--s1)"><strong>Missing packages:</strong> ${esc(c.missing_packages.join(", "))}</div>` : ""}
-    ${(c.warnings || []).length ? `<div style="margin-top:var(--s1)">${esc(c.warnings.join(" · "))}</div>` : ""}
-    ${c.safe_alternative && !c.compatible ? `<div style="margin-top:var(--s1)"><strong>Safe alternative:</strong> ${esc(c.safe_alternative)}</div>` : ""}
+    ${(c.blocking_reasons || []).length ? `<div class="u-mt-1"><strong>Blocking:</strong> ${esc(c.blocking_reasons.join(" · "))}</div>` : ""}
+    ${(c.missing_packages || []).length ? `<div class="u-mt-1"><strong>Missing packages:</strong> ${esc(c.missing_packages.join(", "))}</div>` : ""}
+    ${(c.warnings || []).length ? `<div class="u-mt-1">${esc(c.warnings.join(" · "))}</div>` : ""}
+    ${c.safe_alternative && !c.compatible ? `<div class="u-mt-1"><strong>Safe alternative:</strong> ${esc(c.safe_alternative)}</div>` : ""}
   </div></div>`;
-}
-
-function exportUrl(runId, filename) {
-  const base = ctxRef.config().apiBase || "";
-  const q = new URLSearchParams({ owner_id: owner() }).toString();
-  return `${base}/api/v1/training/runs/${encodeURIComponent(runId)}/export/${encodeURIComponent(filename)}?${q}`;
 }
 
 function renderRunsTab() {
   if (state.runsError) return errorHTML(state.runsError, { retry: "training-load" });
-  const rows = state.runs.map((r) => `<tr${r.run_id === state.selectedRunId ? ' style="background:var(--surface-inset)"' : ""}>
+  const rows = state.runs.map((r) => `<tr${r.run_id === state.selectedRunId ? ' class="u-inset"' : ""}>
       <td><button class="btn btn-sm" type="button" data-action="select-run" data-id="${esc(r.run_id)}" aria-pressed="${r.run_id === state.selectedRunId}"><strong>${esc(r.name)}</strong></button><br><span class="field-hint"><code>${esc(r.run_id)}</code></span></td>
       <td>${esc(r.base_model_name || r.base_model_id)}<br><span class="field-hint">${esc((r.technique || "").toUpperCase())} · r=${esc(String(r.config?.lora_rank ?? "—"))}</span></td>
       <td>${pill(r.status)}</td>
       <td>${esc(formatDate(r.created_at))}${r.finished_at ? `<br><span class="field-hint">finished ${esc(formatDate(r.finished_at))}</span>` : ""}</td>
-      <td><div style="display:flex;gap:var(--s1);flex-wrap:wrap">
+      <td><div class="u-tight-actions">
         <button class="btn btn-sm" type="button" data-action="select-run" data-id="${esc(r.run_id)}">${icon("file", "icon-sm")}<span>Inspect</span></button>
         ${r.status === "planned" ? `<button class="btn btn-accent btn-sm" type="button" data-action="start-run-row" data-id="${esc(r.run_id)}">${icon("play", "icon-sm")}<span>Start</span></button>` : ""}
       </div></td>
     </tr>`).join("");
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">GET /api/v1/training/runs</p><p class="panel-title">Training runs</p></div>
+      <div><p class="panel-title">Training runs</p></div>
       <button class="btn btn-accent" type="button" data-action="create-run">${icon("plus", "icon-sm")}<span>Plan a run</span></button>
     </div>
     ${state.runsLoading ? skeletonPanel(4) : rows ? `<div class="table-wrap"><table class="data">
@@ -747,7 +743,7 @@ function renderCompareTab() {
     ? `<div class="table-wrap"><table class="data">
         <thead><tr><th>Compare</th><th>Run</th><th>Base model</th><th class="num">Val loss</th><th class="num">Val accuracy</th><th>Dataset</th></tr></thead>
         <tbody>${candidates.map((r) => `<tr>
-          <td><input type="checkbox" data-action="compare-toggle" data-id="${esc(r.run_id)}" aria-label="Select ${esc(r.name)} for comparison" ${state.compareSelection.has(r.run_id) ? "checked" : ""} style="width:18px;height:18px"></td>
+          <td><input type="checkbox" data-action="compare-toggle" data-id="${esc(r.run_id)}" aria-label="Select ${esc(r.name)} for comparison" ${state.compareSelection.has(r.run_id) ? "checked" : ""} class="u-checkbox-lg"></td>
           <td><strong>${esc(r.name)}</strong><br><span class="field-hint"><code>${esc(r.run_id)}</code></span></td>
           <td>${esc(r.base_model_name || r.base_model_id)} · ${esc((r.technique || "").toUpperCase())}</td>
           <td class="num">${r.metrics && r.metrics.val_loss != null ? esc(formatNumber(r.metrics.val_loss, 4)) : "—"}</td>
@@ -759,16 +755,16 @@ function renderCompareTab() {
   const res = state.compareResult;
   let resultHTML = "";
   if (state.compareError) {
-    resultHTML = `<div style="margin-top:var(--s4)">${state.compareError.status ? errorHTML(state.compareError) : `<div class="callout danger">${icon("alert")}<div>${esc(state.compareError.message || "Comparison failed.")}</div></div>`}</div>`;
+    resultHTML = `<div class="u-mt-4">${state.compareError.status ? errorHTML(state.compareError) : `<div class="callout danger">${icon("alert")}<div>${esc(state.compareError.message || "Comparison failed.")}</div></div>`}</div>`;
   } else if (state.compareLoading) {
-    resultHTML = `<div style="margin-top:var(--s4)">${skeletonPanel(4)}</div>`;
+    resultHTML = `<div class="u-mt-4">${skeletonPanel(4)}</div>`;
   } else if (res) {
-    resultHTML = `<div style="margin-top:var(--s5)">
+    resultHTML = `<div class="u-mt-5">
       <div class="callout ${res.comparable ? "ok" : "warn"}">${icon(res.comparable ? "check" : "alert")}<div>
         <strong>${res.comparable ? "Runs are comparable" : "Runs are not directly comparable"}</strong> — ${esc(res.reason || "Same dataset checksum and evaluation protocol.")}
-        <div style="margin-top:var(--s1)">Dataset <code>${esc(res.dataset_id || "—")}</code> · sha256 <code>${esc((res.dataset_sha256 || "").slice(0, 16) || "—")}</code> · ${esc(res.evaluation || "")}${res.best_run_id ? ` · best: <code>${esc(res.best_run_id)}</code>` : ""}</div>
+        <div class="u-mt-1">Dataset <code>${esc(res.dataset_id || "—")}</code> · sha256 <code>${esc((res.dataset_sha256 || "").slice(0, 16) || "—")}</code> · ${esc(res.evaluation || "")}${res.best_run_id ? ` · best: <code>${esc(res.best_run_id)}</code>` : ""}</div>
       </div></div>
-      ${res.rows && res.rows.length ? `<div class="table-wrap" style="margin-top:var(--s3)"><table class="data">
+      ${res.rows && res.rows.length ? `<div class="u-mt-3 table-wrap"><table class="data">
         <thead><tr><th>Run</th><th>Base model</th><th>Technique</th><th>Status</th><th class="num">Base val loss</th><th class="num">Val loss</th><th class="num">Perplexity</th><th class="num">Val acc</th><th class="num">Improvement</th><th class="num">Trainable params</th><th class="num">Train time</th></tr></thead>
         <tbody>${res.rows.map((r) => `<tr>
           <td><strong>${esc(r.name)}</strong>${r.run_id === res.best_run_id ? ` <span class="badge badge-accent">best</span>` : ""}<br><span class="field-hint"><code>${esc(r.run_id)}</code></span></td>
@@ -788,11 +784,11 @@ function renderCompareTab() {
   }
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">POST /api/v1/training/compare</p><p class="panel-title">Compare completed runs</p></div>
+      <div><p class="panel-title">Compare completed runs</p></div>
       <button class="btn btn-accent" type="button" data-action="run-compare" ${state.compareLoading ? "disabled" : ""}>${icon("gauge", "icon-sm")}<span>${state.compareLoading ? "Comparing…" : `Compare selected (${state.compareSelection.size})`}</span></button>
     </div>
     ${list}
-    <p class="field-hint" style="margin-top:var(--s3)">Comparison requires runs trained on the same dataset checksum. Rows are ordered as returned by the engine.</p>
+    <p class="u-mt-3 field-hint">Comparison requires runs trained on the same dataset checksum. Rows are ordered as returned by the engine.</p>
     ${resultHTML}
   </div>`;
 }
@@ -808,9 +804,9 @@ function render() {
   else body = renderRunsTab();
   root.innerHTML = `
     ${renderStatus()}
-    <div class="panel" style="padding:var(--s3) var(--s4)">
-      <div class="panel-head" style="margin-bottom:0;align-items:center">
-        <div><p class="kicker" style="margin:0">Training laboratory</p></div>
+    <div class="u-compact-panel panel">
+      <div class="u-mb-0 u-align-center panel-head">
+        <div><p class="u-m-0 kicker">Training laboratory</p></div>
         <div class="segmented" role="group" aria-label="Training sections">
           ${tabs.map(([key, label]) => `<button type="button" data-action="set-tab" data-tab="${key}" aria-pressed="${state.tab === key}">${esc(label)}</button>`).join("")}
         </div>
@@ -829,7 +825,7 @@ function bind() {
   section.addEventListener("click", async (event) => {
     const btn = event.target.closest("[data-action], [data-retry]");
     if (!btn) return;
-    const action = btn.dataset.action || "training-load";
+    const action = btn.dataset.action || btn.dataset.retry;
     if (action === "training-load" || action === "refresh-training") await loadAll();
     else if (action === "set-tab") {
       state.tab = btn.dataset.tab;
@@ -846,6 +842,10 @@ function bind() {
     else if (action === "export-adapter") {
       const raw = btn.dataset.step;
       await exportAdapter(state.run, raw === "" ? null : Number(raw));
+    } else if (action === "download-adapter") {
+      const { id, filename } = btn.dataset;
+      await downloadExport(btn, `/api/v1/training/runs/${encodeURIComponent(id)}/export/${encodeURIComponent(filename)}`,
+        { owner_id: owner() }, filename);
     } else if (action === "run-compare") await runCompare();
     else if (action === "copy-text") {
       await copyText(btn.dataset.copy || "");

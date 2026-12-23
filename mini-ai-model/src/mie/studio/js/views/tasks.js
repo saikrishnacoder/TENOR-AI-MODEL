@@ -4,7 +4,10 @@ import {
   toast, fieldError, optionalNumber, copyText, truncate,
 } from "../ui.js";
 
-const RECENT_KEY = "mie.studio.tasks.v1";
+function recentKey() {
+  const base = ctxRef.config().apiBase || window.location.origin;
+  return "mie.studio.tasks.v2:" + JSON.stringify([base, ctxRef.owner()]);
+}
 
 const state = {
   form: { goal: "", context: "", max_steps: 5, max_tokens: 512, temperature: 0, seed: 42 },
@@ -24,7 +27,7 @@ let ctxRef;
 
 function loadRecent() {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
+    const raw = localStorage.getItem(recentKey());
     const parsed = raw ? JSON.parse(raw) : [];
     state.recent = Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -34,7 +37,7 @@ function loadRecent() {
 
 function saveRecent() {
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(state.recent.slice(0, 12)));
+    localStorage.setItem(recentKey(), JSON.stringify(state.recent.slice(0, 12)));
   } catch {
     /* ignore */
   }
@@ -49,8 +52,8 @@ function remember(task) {
 }
 
 function loadedModel() {
-  const g = ctxRef.global;
-  return (g.models && g.models.loaded_model) || (g.inference && g.inference.loaded_model) || null;
+  const { runtime, inference } = ctxRef.global;
+  return runtime?.inference_ready && inference?.backend_available !== false ? runtime.loaded_model : null;
 }
 
 function isActive(task) {
@@ -64,11 +67,11 @@ function renderForm() {
   const noModel = !loadedModel();
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">POST /api/v1/tasks/plan</p><p class="panel-title">New planning task</p></div>
+      <div><p class="panel-title">New planning task</p></div>
       <span class="badge ${loadedModel() ? "badge-accent" : "badge-warn"}">${esc(loadedModel() || "no model loaded")}</span>
     </div>
-    ${noModel ? `<div class="callout warn" style="margin-bottom:var(--s4)">${icon("alert")}<div><strong>A ready model is required.</strong> The planner asks the loaded local model for JSON steps. Submitting now will return <code>409</code> with the engine's reason. <a href="#/models">Open Model Manager →</a></div></div>` : ""}
-    ${backendDown ? `<div class="callout danger" style="margin-bottom:var(--s4)">${icon("alert")}<div><strong>Inference backend unavailable.</strong> ${esc(ctxRef.global.inference.backend_reason || "Planning cannot run until the backend is ready.")}</div></div>` : ""}
+    ${noModel ? `<div class="u-mb-4 callout warn">${icon("alert")}<div><strong>A ready model is required.</strong> Load a model to generate plan steps. <a href="#/models">Open Model Manager →</a></div></div>` : ""}
+    ${backendDown ? `<div class="u-mb-4 callout danger">${icon("alert")}<div><strong>Inference backend unavailable.</strong> ${esc(ctxRef.global.inference.backend_reason || "Planning cannot run until the backend is ready.")}</div></div>` : ""}
     <form id="task-form" class="form-grid" novalidate>
       <div class="field">
         <label for="task-goal">Goal</label>
@@ -88,7 +91,7 @@ function renderForm() {
       </div>
       ${state.submitError ? `<div class="error-state" role="alert"><div class="error-state-title">${icon("alert")}<span>Task was not queued — ${esc(titleCase(state.submitError.code || "error"))}</span></div><p>${esc(state.submitError.message)}</p></div>` : ""}
       <div class="composer-actions">
-        <button class="btn btn-primary" type="submit" ${state.submitting ? "disabled" : ""}>${icon(state.submitting ? "activity" : "list")}<span>${state.submitting ? "Queueing…" : "Queue planning task"}</span></button>
+        <button class="btn btn-primary" type="submit" ${state.submitting || noModel ? "disabled" : ""}>${icon(state.submitting ? "activity" : "list")}<span>${state.submitting ? "Queueing…" : "Queue planning task"}</span></button>
         <span class="hint">The model's plan is validated before it is stored. Invalid model output fails the task instead of inventing steps.</span>
       </div>
     </form>
@@ -106,7 +109,7 @@ function renderTaskDetail() {
   let planBody = "";
   if (isActive(t)) {
     planBody = `<div class="callout">${icon("activity")}<div><strong>${t.status === "queued" ? "Queued." : "Planning."}</strong> The background worker is asking <code>${esc(t.model_id || "the loaded model")}</code> for a JSON plan. This view polls <code>GET /api/v1/tasks/{task_id}</code> every second.</div></div>
-      <div class="skeleton-grid" style="margin-top:var(--s3)" aria-hidden="true"><div class="skeleton-line" style="width:46%"></div><div class="skeleton-line" style="width:78%"></div><div class="skeleton-line" style="width:64%"></div><div class="skeleton-line" style="width:70%"></div></div>`;
+      <div class="u-mt-3 skeleton-grid" aria-hidden="true"><div class="u-skeleton-46 skeleton-line"></div><div class="u-skeleton-78 skeleton-line"></div><div class="u-skeleton-64 skeleton-line"></div><div class="u-skeleton-70 skeleton-line"></div></div>`;
   } else if (t.status === "failed") {
     planBody = `<div class="error-state" role="alert">
       <div class="error-state-title">${icon("alert")}<span>Planning failed — ${esc(titleCase(t.error?.code || "failed"))}</span></div>
@@ -119,7 +122,7 @@ function renderTaskDetail() {
         <div class="timeline-dot"><span class="dot"></span></div>
         <div class="timeline-body">
           <p class="timeline-title"><span class="chip chip-accent">Step ${esc(String(s.index))}</span> ${esc(s.title)}</p>
-          <p class="timeline-detail" style="white-space:pre-wrap">${esc(s.detail)}</p>
+          <p class="u-pre-wrap timeline-detail">${esc(s.detail)}</p>
           ${s.tool ? `<div class="chips"><span class="chip">tool: ${esc(s.tool)}</span></div>` : ""}
         </div>
       </div>`)
@@ -129,15 +132,15 @@ function renderTaskDetail() {
   }
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">GET /api/v1/tasks/${esc(t.task_id)}</p><p class="panel-title">${esc(truncate(t.goal, 72))}</p></div>
+      <div><p class="panel-title">${esc(truncate(t.goal, 72))}</p></div>
       <div class="chips">
         ${pill(t.status)}
         ${isActive(t) && state.polling ? `<span class="badge badge-info">polling</span>` : ""}
         <button class="btn btn-sm btn-quiet" type="button" data-action="copy-task" title="Copy task ID">${icon("copy", "icon-sm")}<span>Copy ID</span></button>
       </div>
     </div>
-    ${t.error && t.status !== "failed" ? `<div class="callout warn" style="margin-bottom:var(--s3)">${icon("alert")}<div>${esc(t.error.code)}: ${esc(t.error.message)}</div></div>` : ""}
-    <dl class="kv" style="margin-bottom:var(--s4)">
+    ${t.error && t.status !== "failed" ? `<div class="u-mb-3 callout warn">${icon("alert")}<div>${esc(t.error.code)}: ${esc(t.error.message)}</div></div>` : ""}
+    <dl class="u-mb-4 kv">
       <dt>Task ID</dt><dd class="mono">${esc(t.task_id)}</dd>
       <dt>Owner</dt><dd class="mono">${esc(t.owner_id)}</dd>
       <dt>Model</dt><dd class="mono">${esc(t.model_id || "not assigned")}</dd>
@@ -146,8 +149,8 @@ function renderTaskDetail() {
       <dt>Started</dt><dd>${esc(t.started_at ? formatDate(t.started_at) : "—")}</dd>
       <dt>Finished</dt><dd>${esc(t.finished_at ? formatDate(t.finished_at) : "—")}</dd>
     </dl>
-    <div class="callout" style="margin-bottom:var(--s4)">${icon("info")}<div><strong>Goal:</strong> ${esc(t.goal)}</div></div>
-    <p class="field-label" style="margin-bottom:var(--s3)">Stored plan</p>
+    <div class="u-mb-4 callout">${icon("info")}<div><strong>Goal:</strong> ${esc(t.goal)}</div></div>
+    <p class="u-mb-3 field-label">Stored plan</p>
     ${planBody}
   </div>`;
 }
@@ -201,6 +204,7 @@ async function pollOnce() {
   }
   try {
     const fresh = await api(`/api/v1/tasks/${encodeURIComponent(t.task_id)}`, { query: { owner_id: ctxRef.owner() } });
+    if (t !== state.current || state.currentLoading) return;
     const wasActive = isActive(state.current);
     state.current = fresh;
     state.currentError = null;
@@ -211,8 +215,11 @@ async function pollOnce() {
       toast("Planning task failed", { tone: "error", sub: `${fresh.error?.code || "failed"}: ${fresh.error?.message || ""}` });
     }
   } catch (err) {
+    if (t !== state.current || state.currentLoading) return;
     state.currentError = err;
     stopPolling();
+    if (!section.hidden) render();
+    return;
   }
   if (!section.hidden) render();
   if (isActive(state.current)) schedulePoll();
@@ -296,14 +303,22 @@ function bind() {
   section.addEventListener("submit", async (event) => {
     if (event.target.id !== "task-form") return;
     event.preventDefault();
-    if (state.submitting) return;
+    if (state.submitting || !loadedModel()) return;
     await submitTask();
   });
   section.addEventListener("click", async (event) => {
     const btn = event.target.closest("[data-action], [data-retry]");
     if (!btn) return;
     const action = btn.dataset.action || btn.dataset.retry;
-    if (action === "open-task") {
+    if (action === "refresh-tasks") {
+      btn.disabled = true;
+      try {
+        await ctxRef.refreshGlobal();
+        await refresh(section, ctxRef);
+      } finally {
+        btn.disabled = false;
+      }
+    } else if (action === "open-task") {
       await openTask(btn.dataset.id);
     } else if (action === "copy-task") {
       if (state.current) await copyText(state.current.task_id, "Task ID copied");
@@ -326,6 +341,9 @@ export async function init(root, ctx) {
   ctxRef = ctx;
   loadRecent();
   bind();
+  window.addEventListener("mie:global", () => {
+    if (!section.hidden && !state.submitting) render();
+  });
   render();
   if (state.recent.length) {
     await openTask(state.recent[0].task_id, { quiet: true });

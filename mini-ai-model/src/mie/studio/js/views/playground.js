@@ -1,11 +1,15 @@
-import { api, streamSSE, isAbort, ApiError } from "../api.js";
+import { api, streamSSE, isAbort } from "../api.js";
 import {
-  esc, icon, errorHTML, emptyHTML, pill, formatMs, formatNumber, formatDate, formatDuration, titleCase,
+  esc, icon, errorHTML, emptyHTML, pill, formatMs, formatNumber, formatDate, titleCase,
   toast, confirmAction, openModal, fieldError, optionalNumber, listFromLines, setBusy, truncate, copyText,
 } from "../ui.js";
 
-const state = {
-  mode: "direct",
+const initialState = () => ({
+  mode: "chat",
+  scope: `mie.studio.session.v1:${JSON.stringify([ctxRef.config().apiBase || window.location.origin, ctxRef.owner()])}`,
+  drafts: new Map(),
+  mutating: false,
+  generationId: null,
   form: {
     prompt: "",
     systemPrompt: "",
@@ -18,63 +22,67 @@ const state = {
   },
   chat: { content: "" },
   sessions: [],
-  sessionsLoading: false,
+  sessionsLoading: null,
   sessionsError: null,
   activeSessionId: null,
-  sessionDetail: null,
   messages: [],
-  messagesLoading: false,
+  messagesLoading: null,
   messagesError: null,
   contextWindow: null,
-  contextLoading: false,
+  contextLoading: null,
   contextError: null,
   streaming: false,
   abort: null,
   liveTimer: null,
-  run: { phase: "idle", error: null, output: "", latency: null, ttft: null, stats: null, finish: null, model: null, device: null },
-  chatRun: { phase: "idle", error: null, latency: null, ttft: null, tokens: null },
-};
+  run: { phase: "idle" },
+  chatRun: { phase: "idle" },
+});
 
+let state;
 let section;
 let ctxRef;
 
 function loadedModel() {
-  const g = ctxRef.global;
-  return (g.models && g.models.loaded_model) || (g.inference && g.inference.loaded_model) || (g.runtime && g.runtime.loaded_model) || null;
+  return ctxRef.global.runtime?.loaded_model || null;
 }
 
 function backendReady() {
-  return Boolean(ctxRef.global.inference && ctxRef.global.inference.backend_available);
+  const { runtime, inference } = ctxRef.global;
+  return Boolean(loadedModel() && runtime.inference_ready && runtime.backend_available && inference?.backend_available !== false);
+}
+
+function busy() {
+  return state.streaming || state.mutating;
 }
 
 function activeSession() {
-  return state.sessions.find((s) => s.session_id === state.activeSessionId) || state.sessionDetail || null;
-}
-
-function selectedModelLabel() {
-  const g = ctxRef.global;
-  return loadedModel() || "no model loaded";
+  return state.sessions.find((s) => s.session_id === state.activeSessionId)
+    || (state.activeSessionId ? { session_id: state.activeSessionId, title: "Saved conversation" } : null);
 }
 
 /* ---------- rendering ---------- */
 function renderNotices() {
-  const blocks = [];
-  const g = ctxRef.global;
-  if (g.errors.inference) {
-    blocks.push(`<div class="callout danger">${icon("alert")}<div><strong>Inference endpoint unavailable.</strong> ${esc(g.errors.inference.message)}</div></div>`);
-  } else if (g.inference && !g.inference.backend_available) {
-    blocks.push(`<div class="callout danger">${icon("alert")}<div><strong>Inference backend unavailable.</strong> ${esc(g.inference.backend_reason || "The server reported no usable backend.")}</div></div>`);
+  if (backendReady()) return "";
+  const { runtime, inference, errors } = ctxRef.global;
+  if (!runtime) {
+    return errors.runtime
+      ? `<div class="callout danger" role="alert">${icon("alert")}<div>Couldn’t check the model. ${esc(errors.runtime.message)} <a href="#/settings">Check connection</a></div></div>`
+      : `<p class="hint" role="status">Checking model readiness…</p>`;
   }
-  if (!loadedModel() && !g.errors.inference) {
-    blocks.push(`<div class="callout warn">${icon("alert")}<div><strong>No model is loaded.</strong> Requests will be refused by the engine until you load one. <a href="#/models">Open Model Manager →</a></div></div>`);
+  if (!runtime.backend_available || inference?.backend_available === false) {
+    const reason = !runtime.backend_available ? runtime.backend_reason : inference.backend_reason;
+    return `<div class="callout danger" role="alert">${icon("alert")}<div><strong>Model engine unavailable.</strong> ${esc(reason)} <a href="#/settings">Check connection</a></div></div>`;
   }
-  return blocks.join("");
+  const message = ["loading", "unloading"].includes(runtime.model_state)
+    ? `Model ${runtime.model_state}. Refresh when it finishes.`
+    : runtime.runtime_error || (loadedModel() ? "The model isn’t ready. Reload it to continue." : "Choose an installed model and select Load to start generating replies.");
+  return `<div class="callout warn" role="status">${icon("alert")}<div>${esc(message)} <a href="#/models">Open Model Manager →</a></div></div>`;
 }
 
 function renderModeSwitch() {
   return `<div class="segmented" role="group" aria-label="Playground mode">
-    <button type="button" data-action="set-mode" data-mode="direct" aria-pressed="${state.mode === "direct"}">Direct stream</button>
-    <button type="button" data-action="set-mode" data-mode="chat" aria-pressed="${state.mode === "chat"}">Chat session</button>
+    <button type="button" data-action="set-mode" data-mode="chat" aria-pressed="${state.mode === "chat"}" ${busy() ? "disabled" : ""}>Chat session</button>
+    <button type="button" data-action="set-mode" data-mode="direct" aria-pressed="${state.mode === "direct"}" ${busy() ? "disabled" : ""}>Direct stream</button>
   </div>`;
 }
 
@@ -84,8 +92,8 @@ function renderMeta(run, live = false) {
   const ttft = run.ttft;
   const items = [];
   items.push(`<span>total <strong data-live="latency">${lat === null || lat === undefined ? (live ? "measuring…" : "—") : esc(formatMs(lat))}</strong></span>`);
-  items.push(`<span>TTFT (browser) <strong>${ttft === null || ttft === undefined ? "—" : esc(formatMs(ttft))}</strong></span>`);
-  if (stats.time_to_first_token_ms !== null && stats.time_to_first_token_ms !== undefined) items.push(`<span>TTFT (engine) <strong>${esc(formatMs(stats.time_to_first_token_ms))}</strong></span>`);
+  items.push(`<span>First token <strong>${ttft === null || ttft === undefined ? "—" : esc(formatMs(ttft))}</strong></span>`);
+  if (stats.time_to_first_token_ms !== null && stats.time_to_first_token_ms !== undefined) items.push(`<span>First token (engine) <strong>${esc(formatMs(stats.time_to_first_token_ms))}</strong></span>`);
   if (stats.duration_ms !== null && stats.duration_ms !== undefined) items.push(`<span>engine <strong>${esc(formatMs(stats.duration_ms))}</strong></span>`);
   if (stats.completion_tokens !== null && stats.completion_tokens !== undefined) items.push(`<span>tokens out <strong>${esc(String(stats.completion_tokens))}</strong></span>`);
   if (stats.prompt_tokens !== null && stats.prompt_tokens !== undefined) items.push(`<span>tokens in <strong>${esc(String(stats.prompt_tokens))}</strong></span>`);
@@ -94,22 +102,21 @@ function renderMeta(run, live = false) {
   if (run.model) items.push(`<span>model <strong>${esc(run.model)}</strong></span>`);
   if (run.device) items.push(`<span>device <strong>${esc(run.device)}</strong></span>`);
   if (stats.usage_source) items.push(`<span>usage <strong>${esc(stats.usage_source)}</strong></span>`);
-  return `<div class="tape-meta" id="pg-meta">${items.join("")}</div>
-    <p class="hint" style="margin-top:var(--s2)">Total and browser TTFT are measured with <code>performance.now()</code> for this request. Engine stats are reported by <code>stats</code> in the final stream chunk.</p>`;
+  return `<div class="tape-meta" id="pg-meta">${items.join("")}</div>`;
 }
 
 function renderDirectOutput() {
   const run = state.run;
   if (run.phase === "idle") {
-    return emptyHTML("terminal", "The tape is empty", "Write a prompt and run it. Tokens will appear here as the local model emits them, with timing measured in this browser.");
+    return emptyHTML("terminal", "No output yet", "Run a prompt to see the response and generation time.");
   }
   let body = "";
   if (run.phase === "streaming") {
     body = `<div class="tape" id="pg-tape"><span class="tok" id="pg-tape-text">${esc(run.output)}</span><span class="dim" id="pg-wait" ${run.output ? "hidden" : ""}>waiting for first token… </span><span class="cursor-blink" aria-hidden="true"></span></div>
       ${renderMeta(run, true)}`;
   } else if (run.phase === "error" || run.phase === "cancelled") {
-    body = `${run.phase === "error" ? errorHTML(run.error, { retry: "run-direct" }) : `<div class="callout warn">${icon("alert")}<div><strong>Stopped in the browser.</strong> The connection was aborted from this tab. The engine may finish its current step server-side.</div></div>`}
-      ${run.output ? `<div class="tape" style="margin-top:var(--s3)"><span class="tok">${esc(run.output)}</span></div>` : ""}
+    body = `${run.phase === "error" ? errorHTML(run.error, { retry: "run-direct" }) : `<div class="callout warn">${icon("alert")}<div>Stream stopped. Any text received so far is shown below.</div></div>`}
+      ${run.output ? `<div class="u-mt-3 tape"><span class="tok">${esc(run.output)}</span></div>` : ""}
       ${run.output ? renderMeta(run, false) : ""}`;
   } else {
     body = `<div class="tape" id="pg-tape"><span class="tok">${esc(run.output)}</span></div>${renderMeta(run, false)}`;
@@ -122,24 +129,23 @@ function renderDirect() {
   return `<div class="grid-side">
     <div class="panel stack-lg">
       <div class="panel-head">
-        <div><p class="kicker">POST /api/v1/inference/stream</p><p class="panel-title">Prompt</p></div>
-        <span class="badge ${loadedModel() ? "badge-accent" : "badge-warn"}">${esc(selectedModelLabel())}</span>
+        <div><p class="kicker">Single request</p><p class="panel-title">Prompt</p></div>
       </div>
       <form id="direct-form" class="form-grid" novalidate>
         <div class="field">
           <label for="pg-prompt">Prompt</label>
-          <textarea class="textarea" id="pg-prompt" name="prompt" placeholder="Explain artificial intelligence in three plain sentences." required>${esc(f.prompt)}</textarea>
+          <textarea class="textarea" id="pg-prompt" name="prompt" maxlength="100000" placeholder="Explain artificial intelligence in three plain sentences." required>${esc(f.prompt)}</textarea>
           <p class="field-error" data-error-for="prompt"></p>
         </div>
         <details ${f.systemPrompt ? "open" : ""}>
-          <summary class="field-label" style="cursor:pointer;min-height:32px;display:flex;align-items:center">System instructions (optional)</summary>
-          <div class="field" style="margin-top:var(--s2)">
+          <summary class="u-summary-toggle field-label">System instructions (optional)</summary>
+          <div class="u-mt-2 field">
             <label for="pg-system" class="field-label">System prompt</label>
-            <textarea class="textarea" id="pg-system" name="systemPrompt" placeholder="Answer concisely and never invent facts.">${esc(f.systemPrompt)}</textarea>
+            <textarea class="textarea" id="pg-system" name="systemPrompt" maxlength="10000" placeholder="Answer concisely and never invent facts.">${esc(f.systemPrompt)}</textarea>
           </div>
         </details>
         <div class="composer-actions">
-          <button class="btn btn-primary" type="submit" id="pg-run" ${state.streaming ? "disabled" : ""}>${icon(state.streaming ? "activity" : "play")}<span>${state.streaming ? "Streaming…" : "Run stream"}</span></button>
+          <button class="btn btn-primary" type="submit" id="pg-run" ${busy() || !backendReady() ? "disabled" : ""}>${icon(state.streaming ? "activity" : "play")}<span>${state.streaming ? "Streaming…" : "Run stream"}</span></button>
           ${state.streaming ? `<button class="btn btn-danger" type="button" data-action="stop-generation">${icon("stop")}<span>Stop</span></button>` : ""}
           <span class="spacer"></span>
           <span class="hint">Ctrl / ⌘ + Enter to run</span>
@@ -153,31 +159,31 @@ function renderDirect() {
           <div class="form-row">
             <div class="field">
               <label for="pg-max">Max output tokens</label>
-              <input class="input" id="pg-max" type="number" name="max_tokens" min="1" max="2048" step="1" value="${esc(f.max_tokens)}" data-form="direct" />
+              <input class="input" id="pg-max" type="number" form="direct-form" required name="max_tokens" min="1" max="8192" step="1" value="${esc(f.max_tokens)}" data-form="direct" />
             </div>
             <div class="field">
               <label for="pg-seed">Seed (-1 = random)</label>
-              <input class="input" id="pg-seed" type="number" name="seed" step="1" value="${esc(f.seed)}" data-form="direct" />
+              <input class="input" id="pg-seed" type="number" form="direct-form" required name="seed" min="-1" step="1" value="${esc(f.seed)}" data-form="direct" />
             </div>
           </div>
           <div class="form-row">
             <div class="field">
               <label for="pg-temp">Temperature</label>
-              <input class="input" id="pg-temp" type="number" name="temperature" min="0" max="2" step="0.05" value="${esc(f.temperature)}" data-form="direct" />
+              <input class="input" id="pg-temp" type="number" form="direct-form" required name="temperature" min="0" max="2" step="any" value="${esc(f.temperature)}" data-form="direct" />
             </div>
             <div class="field">
               <label for="pg-topp">Top-p</label>
-              <input class="input" id="pg-topp" type="number" name="top_p" min="0.01" max="1" step="0.01" value="${esc(f.top_p)}" data-form="direct" />
+              <input class="input" id="pg-topp" type="number" form="direct-form" required name="top_p" min="0.000001" max="1" step="any" value="${esc(f.top_p)}" data-form="direct" />
             </div>
           </div>
           <div class="form-row">
             <div class="field">
               <label for="pg-repeat">Repetition penalty</label>
-              <input class="input" id="pg-repeat" type="number" name="repetition_penalty" min="0.5" max="2" step="0.05" value="${esc(f.repetition_penalty)}" data-form="direct" />
+              <input class="input" id="pg-repeat" type="number" form="direct-form" required name="repetition_penalty" min="0.5" max="2" step="any" value="${esc(f.repetition_penalty)}" data-form="direct" />
             </div>
             <div class="field">
               <label for="pg-stop">Stop sequences</label>
-              <input class="input" id="pg-stop" type="text" name="stop" placeholder="comma separated" value="${esc(f.stop)}" data-form="direct" />
+              <input class="input" id="pg-stop" type="text" form="direct-form" name="stop" placeholder="Up to 8, comma separated" value="${esc(f.stop)}" data-form="direct" />
             </div>
           </div>
         </div>
@@ -193,9 +199,9 @@ function renderDirect() {
       </div>
     </div>
   </div>
-  <div class="panel" id="pg-output-panel" style="margin-top:var(--s5)">
+  <div class="u-mt-5 panel" id="pg-output-panel">
     <div class="panel-head">
-      <div><p class="kicker">Measured output</p><p class="panel-title">Token tape</p></div>
+      <div><p class="kicker">Measured output</p><p class="panel-title">Response</p></div>
       ${state.run.output ? `<button class="btn btn-quiet btn-sm" type="button" data-action="copy-output">${icon("copy", "icon-sm")}<span>Copy text</span></button>` : ""}
     </div>
     <div id="pg-output" aria-live="polite">${renderDirectOutput()}</div>
@@ -203,18 +209,18 @@ function renderDirect() {
 }
 
 function renderMessages() {
-  if (state.messagesLoading) return `<div class="skeleton-grid" aria-hidden="true"><div class="skeleton-line" style="width:46%"></div><div class="skeleton-line" style="width:82%"></div><div class="skeleton-line" style="width:64%"></div><div class="skeleton-line" style="width:74%"></div></div>`;
+  if (state.messagesLoading) return `<div class="skeleton-grid" aria-hidden="true"><div class="u-skeleton-46 skeleton-line"></div><div class="u-skeleton-82 skeleton-line"></div><div class="u-skeleton-64 skeleton-line"></div><div class="u-skeleton-74 skeleton-line"></div></div>`;
   if (state.messagesError) return errorHTML(state.messagesError, { retry: "reload-messages" });
   if (!state.messages.length) {
-    return emptyHTML("memory", "No turns in this session yet", "Send the first message below. The user turn and the model reply are stored in SQLite for this owner.", "");
+    return emptyHTML("memory", "Start the conversation", "Your messages and replies are saved in this session.", "");
   }
-  return `<div class="chat" id="pg-chat" aria-live="polite">
+  return `<div class="chat" id="pg-chat" role="log" aria-label="Conversation">
     ${state.messages
       .map((m) => {
         const role = m.role || "assistant";
         const live = m.streaming ? ` id="chat-live-body"` : "";
         return `<div class="chat-msg ${esc(role)}">
-          <div class="chat-role">${esc(role)}${m.tokens ? ` <span class="chat-meta">${esc(String(m.tokens))} tokens</span>` : ""}${m.optimistic ? ` <span class="chat-meta">sending…</span>` : ""}</div>
+          <div class="chat-role">${role === "user" ? "You" : esc(titleCase(role))}${m.tokens ? ` <span class="chat-meta">${esc(String(m.tokens))} tokens</span>` : ""}${m.optimistic ? ` <span class="chat-meta">sending…</span>` : ""}</div>
           <div class="chat-body"${live}>${esc(m.content || "")}${m.streaming ? '<span class="cursor-blink" aria-hidden="true"></span>' : ""}</div>
         </div>`;
       })
@@ -222,66 +228,70 @@ function renderMessages() {
   </div>`;
 }
 
-function renderContextBlock() {
-  const s = activeSession();
-  if (!s || !state.activeSessionId) {
-    return `<div class="callout">${icon("info")}<div>Choose a session from the history panel, or create one, to inspect its budget and context window.</div></div>`;
-  }
-  const usage = [];
-  if (s.strategy) usage.push(`<dt>Strategy</dt><dd class="mono">${esc(s.strategy)}</dd>`);
-  if (s.max_context_tokens) usage.push(`<dt>Context budget</dt><dd class="mono">${esc(String(s.max_context_tokens))} tokens</dd>`);
-  if (s.reserved_output_tokens !== null && s.reserved_output_tokens !== undefined) usage.push(`<dt>Reserved output</dt><dd class="mono">${esc(String(s.reserved_output_tokens))} tokens</dd>`);
-  return `<dl class="kv">${usage.join("") || "<dt>Budget</dt><dd>Server defaults</dd>"}</dl>
-    <div style="margin-top:var(--s3)">
-      <button class="btn btn-sm" type="button" data-action="inspect-context" ${state.contextLoading ? "disabled" : ""}>${icon("layers", "icon-sm")}<span>${state.contextLoading ? "Building…" : "Preview context window"}</span></button>
+function renderContextBlock(session) {
+  const preview = state.contextWindow;
+  const usage = preview?.usage;
+  return `<div class="panel">
+    <div class="panel-head"><p class="panel-title">Context window</p></div>
+    <dl class="kv">
+      <dt>When full</dt><dd>${esc(titleCase(session.strategy || "Server default"))}</dd>
+      <dt>Context budget</dt><dd>${esc(session.max_context_tokens ?? usage?.max_context_tokens ?? "Server default")}</dd>
+      <dt>Reserved output</dt><dd>${esc(session.reserved_output_tokens ?? usage?.reserved_output_tokens ?? "Server default")}</dd>
+      ${usage ? `<dt>Tokens used</dt><dd>${esc(usage.total_tokens)}${usage.estimated ? " (estimated)" : ""}</dd>
+      <dt>Tokens remaining</dt><dd>${esc(usage.remaining_tokens)}</dd>` : ""}
+    </dl>
+    <div class="u-mt-3">
+      <button class="btn btn-sm" type="button" data-action="inspect-context" ${busy() || state.contextLoading || state.messagesLoading ? "disabled" : ""}>${icon("layers", "icon-sm")}<span>${state.contextLoading ? "Building…" : "Preview context window"}</span></button>
     </div>
-    ${state.contextError ? `<div style="margin-top:var(--s3)">${errorHTML(state.contextError, { retry: "inspect-context", compact: true })}</div>` : ""}
-    ${state.contextWindow ? `<pre class="code-block" style="margin-top:var(--s3)" tabindex="0" aria-label="Context window returned by the API">${esc(JSON.stringify(state.contextWindow, null, 2))}</pre>` : ""}`;
+    ${state.contextError ? errorHTML(state.contextError, { retry: "inspect-context", compact: true }) : ""}
+    ${preview ? `<pre class="u-mt-3 code-block" tabindex="0" aria-label="Model context">${esc(preview.prompt)}</pre>` : ""}
+  </div>`;
+}
+
+function canSendChat() {
+  return backendReady() && !busy() && !state.messagesLoading && !state.messagesError;
 }
 
 function renderChat() {
-  const s = activeSession();
+  const session = activeSession();
   const cr = state.chatRun;
   const chatNotice = cr.phase === "error"
-    ? errorHTML(cr.error, { retry: "retry-chat" })
+    ? errorHTML(cr.error, { retry: canSendChat() ? "retry-chat" : "", compact: true })
     : cr.phase === "cancelled"
-      ? `<div class="callout warn">${icon("alert")}<div><strong>Stopped in the browser.</strong> The reply may not be stored. Refresh the session to see what the server saved.</div></div>`
+      ? `<div class="callout warn" role="status">${icon("alert")}<div>Stream stopped. Check the saved messages before sending again.</div></div>`
       : "";
   const doneMeta = cr.phase === "done"
-    ? `<div class="tape-meta"><span>total <strong>${esc(formatMs(cr.latency))}</strong></span><span>TTFT (browser) <strong>${esc(cr.ttft === null ? "—" : formatMs(cr.ttft))}</strong></span>${cr.tokens !== null ? `<span>reply tokens <strong>${esc(String(cr.tokens))}</strong></span>` : ""}<span>measured in this browser</span></div>`
+    ? `<div class="tape-meta"><span>Response <strong>${esc(formatMs(cr.latency))}</strong></span>${cr.ttft === null ? "" : `<span>First token <strong>${esc(formatMs(cr.ttft))}</strong></span>`}</div>`
     : "";
   return `<div class="grid-side">
     <div class="panel stack-lg">
       <div class="panel-head">
-        <div>
-          <p class="kicker">POST /api/v1/conversations/sessions/{id}/stream</p>
-          <p class="panel-title">${esc(s ? s.title || "Untitled session" : "No session selected")}</p>
-        </div>
-        <div class="view-actions">
-          ${s ? `<button class="btn btn-sm" type="button" data-action="inspect-context">${icon("layers", "icon-sm")}<span>Context</span></button>
-          <button class="btn btn-sm" type="button" data-action="reset-session">${icon("refresh", "icon-sm")}<span>Reset</span></button>
-          <button class="btn btn-sm btn-danger" type="button" data-action="delete-session" data-id="${esc(s.session_id)}">${icon("trash", "icon-sm")}<span>Delete</span></button>` : ""}
-        </div>
+        <p class="panel-title">${esc(session ? session.title || "Untitled session" : "New conversation")}</p>
+        ${session ? `<div class="view-actions">
+          <button class="btn btn-sm" type="button" data-action="reset-session" ${busy() ? "disabled" : ""}>${icon("refresh", "icon-sm")}<span>Reset</span></button>
+          <button class="btn btn-sm btn-danger" type="button" data-action="delete-session" data-id="${esc(session.session_id)}" ${busy() ? "disabled" : ""}>${icon("trash", "icon-sm")}<span>Delete</span></button>
+        </div>` : ""}
       </div>
       ${chatNotice}
-      <div id="pg-chat-area">${state.activeSessionId ? renderMessages() : emptyHTML("memory", "Pick or start a conversation", "Select a stored session on the right, or send a message below and Studio will create a session for it.", `<button class="btn btn-primary btn-sm" type="button" data-action="new-session">${icon("plus", "icon-sm")}<span>New session</span></button>`)}</div>
+      <div id="pg-chat-area">${state.activeSessionId ? renderMessages() : emptyHTML("memory", "What would you like to ask?", "Your first message starts a saved session. Choose New session to set instructions first.")}</div>
       ${doneMeta}
-      ${state.contextWindow || state.contextError ? `<div>${renderContextBlock()}</div>` : ""}
       <form id="chat-form" class="composer" novalidate>
-        <label for="pg-chat-input" class="field-label">Message</label>
-        <textarea class="textarea" id="pg-chat-input" name="content" placeholder="Ask a follow-up. The conversation's system instructions and history are applied server-side." ${state.streaming ? "disabled" : ""}>${esc(state.chat.content)}</textarea>
-        <p class="field-error" data-error-for="content"></p>
+        <div class="field">
+          <label for="pg-chat-input">Message</label>
+          <textarea class="textarea" id="pg-chat-input" name="content" maxlength="200000" placeholder="${state.messages.length ? "Ask a follow-up…" : "Write a message…"}" ${busy() ? "disabled" : ""}>${esc(state.chat.content)}</textarea>
+          <p class="field-error" data-error-for="content"></p>
+        </div>
         <div class="composer-actions">
-          <button class="btn btn-primary" type="submit" ${state.streaming ? "disabled" : ""}>${icon(state.streaming ? "activity" : "send")}<span>${state.streaming ? "Streaming…" : "Send message"}</span></button>
+          <button class="btn btn-primary" type="submit" ${canSendChat() ? "" : "disabled"}>${icon(state.streaming ? "activity" : "send")}<span>${state.streaming ? "Streaming…" : "Send message"}</span></button>
           ${state.streaming ? `<button class="btn btn-danger" type="button" data-action="stop-generation">${icon("stop")}<span>Stop</span></button>` : ""}
           <span class="spacer"></span>
-          <span class="hint">${state.activeSessionId ? "Stored under this session" : "Creates a new session on send"}</span>
+          <span class="hint">Ctrl / ⌘ + Enter to send</span>
         </div>
       </form>
     </div>
-    <div class="panel">
-      <div class="panel-head"><div><p class="kicker">Session budget</p><p class="panel-title">Context window</p></div></div>
-      ${renderContextBlock()}
+    <div class="stack-lg">
+      ${renderSessions()}
+      ${session ? renderContextBlock(session) : ""}
     </div>
   </div>`;
 }
@@ -289,20 +299,20 @@ function renderChat() {
 function renderSessions() {
   let body = "";
   if (state.sessionsLoading) {
-    body = `<div class="skeleton-grid" aria-hidden="true"><div class="skeleton-line" style="width:80%"></div><div class="skeleton-line" style="width:66%"></div><div class="skeleton-line" style="width:74%"></div></div>`;
+    body = `<div class="skeleton-grid" aria-hidden="true"><div class="u-skeleton-80 skeleton-line"></div><div class="u-skeleton-66 skeleton-line"></div><div class="u-skeleton-74 skeleton-line"></div></div>`;
   } else if (state.sessionsError) {
     body = errorHTML(state.sessionsError, { retry: "load-sessions", compact: true });
   } else if (!state.sessions.length) {
-    body = `<p class="hint">No stored sessions for owner <code>${esc(ctxRef.owner())}</code> yet. Create one to start a chat with history.</p>`;
+    body = `<p class="hint">Your saved sessions will appear here.</p>`;
   } else {
     body = `<div class="session-list">
       ${state.sessions
         .map((s) => `<div class="session-row">
-          <button class="session-item ${s.session_id === state.activeSessionId ? "active" : ""}" type="button" data-action="select-session" data-id="${esc(s.session_id)}" aria-pressed="${s.session_id === state.activeSessionId}">
+          <button class="session-item ${s.session_id === state.activeSessionId ? "active" : ""}" type="button" data-action="select-session" data-id="${esc(s.session_id)}" aria-pressed="${s.session_id === state.activeSessionId}" ${busy() ? "disabled" : ""}>
             <span class="session-title">${esc(s.title || "Untitled session")}</span>
-            <span class="session-meta"><span>${esc(formatDate(s.updated_at))}</span><span>${esc(s.strategy || "default")}</span></span>
+            <span class="session-meta"><span>${esc(formatDate(s.updated_at))}</span><span>${esc(s.message_count ?? 0)} messages</span></span>
           </button>
-          <button class="icon-btn" type="button" data-action="delete-session" data-id="${esc(s.session_id)}" aria-label="Delete session ${esc(s.title || s.session_id)}" title="Delete session">${icon("trash", "icon-sm")}</button>
+          <button class="icon-btn" type="button" data-action="delete-session" data-id="${esc(s.session_id)}" aria-label="Delete session ${esc(s.title || s.session_id)}" title="Delete session" ${busy() ? "disabled" : ""}>${icon("trash", "icon-sm")}</button>
         </div>`)
         .join("")}
     </div>`;
@@ -310,65 +320,121 @@ function renderSessions() {
   return `<div class="panel">
     <div class="panel-head">
       <div><p class="kicker">Owner · ${esc(ctxRef.owner())}</p><p class="panel-title">Chat history</p></div>
-      <button class="btn btn-sm btn-primary" type="button" data-action="new-session">${icon("plus", "icon-sm")}<span>New session</span></button>
+      <button class="btn btn-sm btn-primary" type="button" data-action="new-session" ${busy() ? "disabled" : ""}>${icon("plus", "icon-sm")}<span>New session</span></button>
     </div>
     ${body}
   </div>`;
 }
 
 function render() {
+  const focused = section.contains(document.activeElement) ? document.activeElement : null;
+  const previousScroll = section.querySelector("#pg-chat")?.scrollTop;
   const body = state.mode === "direct" ? renderDirect() : renderChat();
   section.querySelector("#playground-root").innerHTML = `
-    <div class="panel" style="padding:var(--s3) var(--s4)">
-      <div class="panel-head" style="margin-bottom:0;align-items:center">
-        <div><p class="kicker" style="margin:0">Playground mode</p></div>
+    <div class="u-compact-panel panel">
+      <div class="u-mb-0 u-align-center panel-head">
         ${renderModeSwitch()}
+        <span class="badge ${backendReady() ? "badge-accent" : "badge-warn"}">${esc(loadedModel() || "No model loaded")}</span>
       </div>
     </div>
-    ${renderNotices() ? `<div class="stack-lg">${renderNotices()}</div>` : ""}
-    <div id="pg-mode-body">${body}</div>
-    ${renderSessions()}`;
+    ${renderNotices()}
+    <div id="pg-mode-body">${body}</div>`;
+  const chat = section.querySelector("#pg-chat");
+  if (chat && previousScroll !== undefined) chat.scrollTop = previousScroll;
+  if (focused?.id && !section.hidden) {
+    const input = document.getElementById(focused.id);
+    input?.focus({ preventScroll: true });
+    if (input && focused.selectionStart != null) input.setSelectionRange(focused.selectionStart, focused.selectionEnd);
+  }
 }
 
 /* ---------- data ---------- */
-async function loadSessions() {
-  state.sessionsLoading = true;
-  state.sessionsError = null;
-  if (state.mode === "chat") render();
+// Only the selected ID is persisted. Drafts stay in this tab and belong to one session.
+function changeSession(id) {
+  if (state.chat.content) state.drafts.set(state.activeSessionId, state.chat.content);
+  else state.drafts.delete(state.activeSessionId);
+  state.messagesLoading?.abort();
+  state.messagesLoading = null;
+  state.messagesError = null;
+  state.messages = [];
+  clearContext();
+  state.activeSessionId = id;
+  state.chat.content = state.drafts.get(id) || "";
+  state.chatRun = { phase: "idle" };
   try {
-    const data = await api("/api/v1/conversations/sessions", { query: { owner_id: ctxRef.owner(), limit: 100 } });
-    state.sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    if (state.activeSessionId && !state.sessions.some((s) => s.session_id === state.activeSessionId)) {
-      state.activeSessionId = null;
-      state.messages = [];
-      state.sessionDetail = null;
-    }
-  } catch (err) {
-    state.sessionsError = err;
-  } finally {
-    state.sessionsLoading = false;
-  }
-  render();
-  if (state.mode === "chat" && state.activeSessionId && !state.messagesLoading) {
-    await loadMessages(state.activeSessionId);
+    if (id) localStorage.setItem(state.scope, id);
+    else localStorage.removeItem(state.scope);
+  } catch {
+    // Private browsing can disable storage.
   }
 }
 
-async function loadMessages(sessionId) {
-  if (!sessionId) return;
-  state.messagesLoading = true;
-  state.messagesError = null;
-  if (state.mode === "chat") render();
-  try {
-    const data = await api(`/api/v1/conversations/sessions/${encodeURIComponent(sessionId)}/messages`, { query: { owner_id: ctxRef.owner(), limit: 500 } });
-    state.messages = Array.isArray(data.messages) ? data.messages : [];
-  } catch (err) {
-    state.messagesError = err;
-  } finally {
-    state.messagesLoading = false;
-  }
+function clearContext() {
+  state.contextLoading?.abort();
+  state.contextLoading = null;
+  state.contextError = null;
+  state.contextWindow = null;
+}
+
+function rememberSession(session) {
+  state.sessionsLoading?.abort();
+  state.sessionsLoading = null;
+  state.sessions = [session, ...state.sessions.filter((s) => s.session_id !== session.session_id)];
+}
+
+async function loadSessions() {
+  state.sessionsLoading?.abort();
+  const request = new AbortController();
+  state.sessionsLoading = request;
+  state.sessionsError = null;
   render();
-  scrollChatToBottom();
+  try {
+    const data = await api("/api/v1/conversations/sessions", {
+      query: { owner_id: ctxRef.owner(), limit: 200 }, signal: request.signal,
+    });
+    if (request === state.sessionsLoading) state.sessions = data.sessions;
+  } catch (err) {
+    if (request === state.sessionsLoading) state.sessionsError = err;
+  } finally {
+    if (request === state.sessionsLoading) {
+      state.sessionsLoading = null;
+      render();
+    }
+  }
+}
+
+async function loadMessages(id) {
+  if (!id || id !== state.activeSessionId) return;
+  state.messagesLoading?.abort();
+  const request = new AbortController();
+  state.messagesLoading = request;
+  state.messagesError = null;
+  render();
+  try {
+    const data = await api(`/api/v1/conversations/sessions/${encodeURIComponent(id)}/messages`, {
+      query: { owner_id: ctxRef.owner(), limit: 1000 }, signal: request.signal,
+    });
+    if (request === state.messagesLoading) state.messages = data.messages;
+  } catch (err) {
+    if (request !== state.messagesLoading) return;
+    if (err.status === 404) {
+      const draft = state.chat.content;
+      changeSession(null);
+      if (draft) state.chat.content = draft;
+      state.drafts.delete(id);
+      state.sessions = state.sessions.filter((s) => s.session_id !== id);
+      render();
+      toast("This session is no longer available", { tone: "warn" });
+    } else {
+      state.messagesError = err;
+    }
+  } finally {
+    if (request === state.messagesLoading) {
+      state.messagesLoading = null;
+      render();
+      scrollChatToBottom();
+    }
+  }
 }
 
 function scrollChatToBottom() {
@@ -376,31 +442,32 @@ function scrollChatToBottom() {
   if (chat) chat.scrollTop = chat.scrollHeight;
 }
 
-async function createSession({ title, systemInstructions, strategy, maxContext, reservedOutput, switchMode = true } = {}) {
-  const body = { owner_id: ctxRef.owner() };
-  if (title) body.title = title;
-  if (systemInstructions) body.system_instructions = systemInstructions;
-  if (strategy) body.strategy = strategy;
-  const maxTokens = optionalNumber(maxContext);
-  if (maxTokens !== undefined) body.max_context_tokens = maxTokens;
-  const reserved = optionalNumber(reservedOutput);
-  if (reserved !== undefined) body.reserved_output_tokens = reserved;
-  const session = await api("/api/v1/conversations/sessions", { method: "POST", body });
-  state.activeSessionId = session.session_id;
-  state.sessionDetail = session;
-  state.messages = [];
-  state.contextWindow = null;
-  state.contextError = null;
-  if (switchMode) state.mode = "chat";
-  await loadSessions();
-  await loadMessages(session.session_id);
+async function createSession({ title, systemInstructions, strategy, maxContext, reservedOutput }, signal) {
+  const current = state;
+  const session = await api("/api/v1/conversations/sessions", {
+    method: "POST",
+    signal,
+    body: {
+      owner_id: ctxRef.owner(),
+      title: title || undefined,
+      system_instructions: systemInstructions || undefined,
+      strategy: strategy || undefined,
+      max_context_tokens: optionalNumber(maxContext),
+      reserved_output_tokens: optionalNumber(reservedOutput),
+    },
+  });
+  if (current !== state || signal?.aborted) return null;
+  rememberSession(session);
+  if (!state.activeSessionId) state.chat.content = "";
+  changeSession(session.session_id);
   return session;
 }
 
 function promptNewSession() {
+  const current = state;
   openModal({
     title: "New conversation session",
-    kicker: "POST /api/v1/conversations/sessions",
+    kicker: "Chat history",
     submitLabel: "Create session",
     bodyHTML: `<div class="field">
         <label for="ns-title">Title</label>
@@ -422,24 +489,37 @@ function promptNewSession() {
         </div>
         <div class="field">
           <label for="ns-max">Max context tokens (optional)</label>
-          <input class="input" id="ns-max" type="number" min="128" step="1" placeholder="server default" name="max_context_tokens" />
+          <input class="input" id="ns-max" type="number" min="128" max="1048576" step="1" placeholder="server default" name="max_context_tokens" />
         </div>
         <div class="field">
           <label for="ns-reserved">Reserved output tokens (optional)</label>
-          <input class="input" id="ns-reserved" type="number" min="0" step="1" placeholder="server default" name="reserved_output_tokens" />
+          <input class="input" id="ns-reserved" type="number" min="0" max="1048576" step="1" placeholder="server default" name="reserved_output_tokens" />
         </div>
       </div>
       <p class="field-hint">Sessions are isolated by owner. Changing the owner in System Settings gives you a separate history.</p>`,
     async onSubmit(fd) {
-      const result = await createSession({
-        title: fd.get("title").trim(),
-        systemInstructions: fd.get("system_instructions").trim(),
-        strategy: fd.get("strategy"),
-        maxContext: fd.get("max_context_tokens"),
-        reservedOutput: fd.get("reserved_output_tokens"),
-      });
-      toast("Session created", { tone: "ok", sub: result.title || result.session_id });
-      return true;
+      if (current !== state || busy()) return false;
+      const draft = !state.activeSessionId ? state.chat.content : "";
+      state.mutating = true;
+      render();
+      try {
+        const result = await createSession({
+          title: fd.get("title").trim(),
+          systemInstructions: fd.get("system_instructions").trim(),
+          strategy: fd.get("strategy"),
+          maxContext: fd.get("max_context_tokens"),
+          reservedOutput: fd.get("reserved_output_tokens"),
+        });
+        if (!result) return false;
+        state.chat.content = draft;
+        toast("Session created", { tone: "ok", sub: result.title || "Untitled session" });
+        return true;
+      } finally {
+        if (state === current) {
+          state.mutating = false;
+          render();
+        }
+      }
     },
   });
 }
@@ -457,83 +537,84 @@ function validateDirect() {
   const prompt = state.form.prompt.trim();
   fieldError(form, "prompt", prompt ? "" : "Enter a prompt before running the model.");
   if (!prompt) {
-    const input = form.elements.prompt;
-    if (input) input.focus();
+    form.elements.prompt.focus();
     return false;
   }
-  return true;
+  const stop = form.elements.stop;
+  stop.setCustomValidity(listFromLines(stop.value).length > 8 ? "Enter up to eight stop sequences." : "");
+  return form.reportValidity();
 }
 
 async function runDirect() {
-  if (state.streaming) return;
-  if (!validateDirect()) return;
+  if (busy() || !backendReady() || !validateDirect()) return;
   const f = state.form;
   const body = {
     prompt: f.prompt.trim(),
     system_prompt: f.systemPrompt.trim() || null,
-    max_tokens: Math.max(1, Math.min(2048, Math.round(Number(f.max_tokens) || 160))),
-    temperature: Math.max(0, Math.min(2, Number(f.temperature))),
-    top_p: Math.max(0.01, Math.min(1, Number(f.top_p))),
-    repetition_penalty: Math.max(0.5, Math.min(2, Number(f.repetition_penalty))),
-    seed: Math.round(Number(f.seed) || -1),
+    model_id: loadedModel(),
+    max_tokens: Number(f.max_tokens),
+    temperature: Number(f.temperature),
+    top_p: Number(f.top_p),
+    repetition_penalty: Number(f.repetition_penalty),
+    seed: Number(f.seed),
     stop: listFromLines(f.stop),
   };
-  const model = loadedModel();
-  if (model) body.model_id = model;
-  state.abort = new AbortController();
-  state.run = {
-    phase: "streaming", error: null, output: "", latency: null, ttft: null, stats: null, finish: null,
-    model, device: ctxRef.global.inference?.device || ctxRef.global.runtime?.device || null
+  const controller = new AbortController();
+  state.abort = controller;
+  const run = {
+    phase: "streaming", output: "", latency: null, ttft: null, startedAt: performance.now(),
+    model: body.model_id, device: ctxRef.global.runtime.device,
   };
-  state.run.startedAt = performance.now();
+  state.run = run;
   state.streaming = true;
   render();
   scrollToOutput();
-  clearInterval(state.liveTimer);
   state.liveTimer = setInterval(liveTick, 100);
   try {
     await streamSSE("/api/v1/inference/stream", {
       body,
-      signal: state.abort.signal,
-      async onEvent(event, data) {
-        if (event === "error") {
-          throw new ApiError((data && data.message) || "The engine reported a streaming error.", { code: (data && data.code) || "stream_error", status: 500 });
-        }
-        if (!data || typeof data !== "object") return;
-        if (typeof data.delta === "string" && data.delta) {
-          if (state.run.ttft === null) state.run.ttft = performance.now() - state.run.startedAt;
-          state.run.output += data.delta;
+      signal: controller.signal,
+      onGenerationId(id) {
+        if (controller === state.abort) state.generationId = id;
+      },
+      onEvent(event, data) {
+        if (controller !== state.abort || controller.signal.aborted || !data) return;
+        if (data.delta) {
+          if (run.ttft === null) run.ttft = performance.now() - run.startedAt;
+          run.output += data.delta;
           const tapeText = section.querySelector("#pg-tape-text");
           const wait = section.querySelector("#pg-wait");
           if (wait) wait.hidden = true;
-          if (tapeText) tapeText.textContent = state.run.output;
+          if (tapeText) tapeText.textContent = run.output;
           scrollTape();
         }
         if (data.done) {
-          state.run.stats = data.stats || null;
-          state.run.finish = data.finish_reason || null;
+          run.stats = data.stats;
+          run.finish = data.finish_reason;
         }
       },
     });
-    state.run.latency = performance.now() - state.run.startedAt;
-    state.run.phase = "done";
+    run.phase = controller.signal.aborted || run.finish === "cancelled" ? "cancelled" : "done";
   } catch (err) {
-    state.run.latency = performance.now() - state.run.startedAt;
-    if (isAbort(err)) {
-      state.run.phase = "cancelled";
+    if (controller !== state.abort) return;
+    if (isAbort(err) || controller.signal.aborted) {
+      run.phase = "cancelled";
     } else {
-      state.run.phase = "error";
-      state.run.error = err;
-      toast("Generation failed", { tone: "error", sub: err.message });
+      run.phase = "error";
+      run.error = err;
     }
   } finally {
-    clearInterval(state.liveTimer);
-    state.liveTimer = null;
-    state.streaming = false;
-    state.abort = null;
-    render();
-    scrollToOutput();
-    ctxRef.refreshGlobal({ quiet: true });
+    if (controller === state.abort) {
+      run.latency = performance.now() - run.startedAt;
+      clearInterval(state.liveTimer);
+      state.liveTimer = null;
+      state.streaming = false;
+      state.abort = null;
+      state.generationId = null;
+      render();
+      if (!section.hidden) scrollToOutput();
+      ctxRef.refreshGlobal({ quiet: true });
+    }
   }
 }
 
@@ -548,188 +629,183 @@ function scrollTape() {
 }
 
 function stopGeneration() {
-  if (state.abort) {
-    const btn = section.querySelector('[data-action="stop-generation"]');
-    if (btn) setBusy(btn, true, "Stopping…");
-    state.abort.abort();
+  if (!state.abort || state.abort.signal.aborted) return;
+  setBusy(section.querySelector('[data-action="stop-generation"]'), true, "Stopping…");
+  if (state.generationId) {
+    // The server may have already finished by the time the cancellation arrives.
+    api(`/api/v1/inference/stream/${encodeURIComponent(state.generationId)}`, { method: "DELETE", timeout: 5000 })
+      .catch((err) => {
+        if (err.status !== 404) toast("Stream closed. The model may still be running.", { tone: "warn" });
+      });
   }
+  state.abort.abort();
 }
 
 /* ---------- chat ---------- */
 async function selectSession(id) {
-  if (!id || state.streaming) return;
-  state.mode = "chat";
-  state.activeSessionId = id;
-  state.messages = [];
-  state.contextWindow = null;
-  state.contextError = null;
-  state.chatRun = { phase: "idle", error: null, latency: null, ttft: null, tokens: null };
-  const s = state.sessions.find((x) => x.session_id === id);
-  state.sessionDetail = s || null;
-  render();
-  await Promise.all([loadMessages(id), loadSessionDetail(id)]);
-}
-
-async function loadSessionDetail(id) {
-  try {
-    const detail = await api(`/api/v1/conversations/sessions/${encodeURIComponent(id)}`, { query: { owner_id: ctxRef.owner() } });
-    if (state.activeSessionId === id) {
-      state.sessionDetail = detail;
-      if (state.mode === "chat") render();
-    }
-  } catch {
-    /* list data is enough for display; detail errors are not blocking */
-  }
+  if (!id || busy() || id === state.activeSessionId) return;
+  changeSession(id);
+  await loadMessages(id);
 }
 
 async function inspectContext() {
-  if (!state.activeSessionId) return;
-  state.contextLoading = true;
+  if (!state.activeSessionId || busy() || state.contextLoading) return;
+  const request = new AbortController();
+  state.contextLoading = request;
   state.contextError = null;
   render();
   try {
-    state.contextWindow = await api(`/api/v1/conversations/sessions/${encodeURIComponent(state.activeSessionId)}/context`, {
-      method: "POST",
-      body: { owner_id: ctxRef.owner(), prompt: "" },
-    });
-  } catch (err) {
-    state.contextError = err;
-    state.contextWindow = null;
-  } finally {
-    state.contextLoading = false;
-    if (state.mode === "chat") render();
-  }
-}
-
-async function resetSession() {
-  if (!state.activeSessionId) return;
-  const ok = await confirmAction({
-    title: "Reset this session?",
-    message: "All turns in this conversation will be removed. System instructions and session settings are kept.",
-    confirmLabel: "Reset session",
-  });
-  if (!ok) return;
-  try {
-    await api(`/api/v1/conversations/sessions/${encodeURIComponent(state.activeSessionId)}/reset`, {
-      method: "POST",
+    const preview = await api(`/api/v1/conversations/sessions/${encodeURIComponent(state.activeSessionId)}/context`, {
+      method: "POST", signal: request.signal,
       body: { owner_id: ctxRef.owner() },
     });
-    state.contextWindow = null;
-    state.chatRun = { phase: "idle", error: null, latency: null, ttft: null, tokens: null };
-    await loadMessages(state.activeSessionId);
-    toast("Session reset", { tone: "ok" });
+    if (request === state.contextLoading) state.contextWindow = preview;
   } catch (err) {
-    toast("Could not reset session", { tone: "error", sub: err.message });
+    if (request === state.contextLoading) {
+      state.contextError = err;
+      state.contextWindow = null;
+    }
+  } finally {
+    if (request === state.contextLoading) {
+      state.contextLoading = null;
+      render();
+    }
   }
 }
 
-async function deleteSession(id) {
-  if (!id || state.streaming) return;
+async function editSession(id, remove) {
+  if (!id || busy()) return;
+  const current = state;
   const target = state.sessions.find((s) => s.session_id === id);
-  const ok = await confirmAction({
+  const ok = await confirmAction(remove ? {
     title: "Delete this session?",
-    message: `“${target?.title || "Untitled session"}” and its stored turns will be permanently deleted for owner ${ctxRef.owner()}.`,
+    message: `“${target?.title || "Untitled session"}” and its saved messages will be permanently deleted for ${ctxRef.owner()}.`,
     confirmLabel: "Delete session",
+  } : {
+    title: "Reset this session?",
+    message: "All messages will be removed. System instructions and session settings are kept.",
+    confirmLabel: "Reset session",
   });
-  if (!ok) return;
+  if (!ok || state !== current || busy()) return;
+  state.mutating = true;
+  render();
+  const path = `/api/v1/conversations/sessions/${encodeURIComponent(id)}`;
+  const owner_id = ctxRef.owner();
   try {
-    await api(`/api/v1/conversations/sessions/${encodeURIComponent(id)}`, { method: "DELETE", query: { owner_id: ctxRef.owner() } });
-    if (state.activeSessionId === id) {
-      state.activeSessionId = null;
-      state.messages = [];
-      state.sessionDetail = null;
-      state.contextWindow = null;
+    if (remove) {
+      await api(path, { method: "DELETE", query: { owner_id } });
+      if (current !== state) return;
+      state.sessionsLoading?.abort();
+      state.sessionsLoading = null;
+      state.sessions = state.sessions.filter((s) => s.session_id !== id);
+      if (id === state.activeSessionId) changeSession(null);
+      state.drafts.delete(id);
+    } else {
+      const session = await api(`${path}/reset`, { method: "POST", body: { owner_id } });
+      if (current !== state) return;
+      rememberSession(session);
+      changeSession(id);
     }
-    toast("Session deleted", { tone: "ok" });
-    await loadSessions();
+    toast(remove ? "Session deleted" : "Session reset", { tone: "ok" });
   } catch (err) {
-    toast("Could not delete session", { tone: "error", sub: err.message });
+    if (current === state) toast(remove ? "Could not delete session" : "Could not reset session", { tone: "error", sub: err.message });
+  } finally {
+    if (current === state) {
+      state.mutating = false;
+      render();
+    }
   }
 }
 
 async function sendChat() {
-  if (state.streaming) return;
+  if (!canSendChat()) return;
+  const draft = state.chat.content;
+  const content = draft.trim();
   const form = section.querySelector("#chat-form");
-  const content = state.chat.content.trim();
-  if (form) fieldError(form, "content", content ? "" : "Write a message before sending.");
+  fieldError(form, "content", content ? "" : "Write a message before sending.");
   if (!content) {
-    const input = section.querySelector("#pg-chat-input");
-    if (input) input.focus();
+    form.elements.content.focus();
     return;
   }
+
   const started = performance.now();
-  state.abort = new AbortController();
+  const controller = new AbortController();
+  const previous = state.messages;
+  const run = { phase: "streaming", ttft: null };
+  state.abort = controller;
   state.streaming = true;
-  state.chatRun = { phase: "streaming", error: null, latency: null, ttft: null, tokens: null };
+  clearContext();
   let sessionId = state.activeSessionId;
-  let createdHere = false;
+  let reply;
   try {
     if (!sessionId) {
-      const session = await createSession({ title: truncate(content, 60), switchMode: true });
+      render();
+      const session = await createSession({ title: truncate(content, 60) }, controller.signal);
+      if (controller.signal.aborted) throw controller.signal.reason;
+      if (!session) return;
       sessionId = session.session_id;
-      createdHere = true;
-      state.mode = "chat";
     }
+    state.chatRun = run;
     state.chat.content = "";
-    state.contextWindow = null;
-    state.messages = [
-      ...state.messages,
-      { role: "user", content, tokens: 0, optimistic: true },
-      { role: "assistant", content: "", tokens: 0, streaming: true },
-    ];
+    const live = { role: "assistant", content: "", streaming: true };
+    state.messages = [...previous, { role: "user", content, optimistic: true }, live];
     render();
     scrollChatToBottom();
-    let ttft = null;
-    let liveText = "";
     await streamSSE(`/api/v1/conversations/sessions/${encodeURIComponent(sessionId)}/stream`, {
       body: { owner_id: ctxRef.owner(), content },
-      signal: state.abort.signal,
-      async onEvent(event, data) {
-        if (event === "error") {
-          throw new ApiError((data && data.message) || "The engine reported a streaming error.", { code: (data && data.code) || "stream_error", status: 500 });
-        }
-        if (!data || typeof data !== "object") return;
-        if (typeof data.delta === "string" && data.delta) {
-          if (ttft === null) ttft = performance.now() - started;
-          liveText += data.delta;
+      signal: controller.signal,
+      onEvent(event, data) {
+        if (state.abort !== controller || controller.signal.aborted) return;
+        if (data?.delta) {
+          if (run.ttft === null) run.ttft = performance.now() - started;
+          live.content += data.delta;
           const bubble = section.querySelector("#chat-live-body");
           if (bubble) {
-            bubble.textContent = liveText;
-            const cursor = document.createElement("span");
-            cursor.className = "cursor-blink";
-            cursor.setAttribute("aria-hidden", "true");
-            bubble.appendChild(cursor);
+            const cursor = bubble.querySelector(".cursor-blink");
+            bubble.textContent = live.content;
+            if (cursor) bubble.appendChild(cursor);
           }
           scrollChatToBottom();
         }
-        if (data.done) {
-          state.chatRun.tokens = data.reply && data.reply.tokens !== undefined ? data.reply.tokens : null;
-        }
+        if (data?.done && data.session_id === sessionId) reply = data.reply;
       },
     });
-    state.chatRun.phase = "done";
-    state.chatRun.latency = performance.now() - started;
-    state.chatRun.ttft = ttft;
+    if (controller.signal.aborted) throw controller.signal.reason;
+    if (!reply?.content) throw new Error("The stream ended before the reply was saved.");
+    if (controller !== state.abort) return;
+    run.phase = "done";
+    run.latency = performance.now() - started;
+    state.messages = [...previous, { role: "user", content }, reply];
+    const session = activeSession();
+    rememberSession({ ...session, session_id: sessionId, updated_at: reply.created_at, message_count: (session?.message_count ?? previous.length) + 2 });
   } catch (err) {
-    state.chatRun.latency = performance.now() - started;
-    if (isAbort(err)) {
-      state.chatRun.phase = "cancelled";
-      state.chatRun.error = null;
-    } else {
-      state.chatRun.phase = "error";
-      state.chatRun.error = err;
-      state.chat.content = content;
-      toast("Message failed", { tone: "error", sub: err.message });
-    }
+    if (controller !== state.abort) return;
+    state.messages = previous;
+    state.chat.content = draft;
+    state.chatRun = { phase: isAbort(err) || controller.signal.aborted ? "cancelled" : "error", error: err };
   } finally {
-    state.streaming = false;
-    state.abort = null;
-    if (sessionId) {
-      await loadSessions();
-      await loadMessages(sessionId);
-      if (!createdHere) await loadSessionDetail(sessionId);
-    } else {
+    if (controller === state.abort) {
+      state.streaming = false;
+      state.abort = null;
+      if (run.phase !== "done") {
+        // A lost connection can hide the final event after both turns were saved.
+        const failedRun = state.chatRun;
+        await Promise.all([loadSessions(), loadMessages(sessionId)]);
+        if (failedRun === state.chatRun && sessionId && !state.messagesError) {
+          const [sent, saved] = state.messages.slice(-2);
+          if (sent?.role === "user" && sent.content === content && saved?.role === "assistant" &&
+              saved.id > (previous.at(-1)?.id ?? 0) && state.chat.content === draft) {
+            state.chat.content = "";
+            state.chatRun = { phase: "idle" };
+          }
+        }
+        ctxRef.refreshGlobal({ quiet: true });
+      }
       render();
+      if (state.activeSessionId === sessionId && !section.hidden && state.mode === "chat") {
+        scrollChatToBottom();
+        section.querySelector("#pg-chat-input")?.focus({ preventScroll: true });
+      }
     }
   }
 }
@@ -759,7 +835,7 @@ function bindEvents() {
   });
 
   section.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (!event.repeat && !event.isComposing && event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       const form = event.target.closest("form");
       if (form) {
         event.preventDefault();
@@ -778,32 +854,37 @@ function bindEvents() {
     const btn = event.target.closest("[data-action], [data-retry]");
     if (!btn) return;
     const action = btn.dataset.action || btn.dataset.retry;
-    if (action === "set-mode") {
-      if (state.streaming) {
-        toast("Stop the current stream before switching modes", { tone: "warn" });
-        return;
+    if (action === "stop-generation") {
+      stopGeneration();
+      return;
+    }
+    if (busy()) return;
+    if (action === "refresh-playground") {
+      setBusy(btn, true, "Refreshing…");
+      try {
+        await Promise.all([ctxRef.refreshGlobal(), refresh(section, ctxRef)]);
+      } finally {
+        setBusy(btn, false);
       }
+    } else if (action === "set-mode") {
       state.mode = btn.dataset.mode;
       render();
-      if (state.mode === "chat" && state.activeSessionId && !state.messages.length) loadMessages(state.activeSessionId);
+      if (state.mode === "chat") scrollChatToBottom();
     } else if (action === "run-direct") {
       await runDirect();
     } else if (action === "retry-chat") {
       await sendChat();
-    } else if (action === "stop-generation") {
-      stopGeneration();
     } else if (action === "copy-output") {
       await copyText(state.run.output, "Generated text copied");
     } else if (action === "new-session") {
-      if (state.streaming) return;
       promptNewSession();
     } else if (action === "select-session") {
       await selectSession(btn.dataset.id);
     } else if (action === "delete-session") {
       event.stopPropagation();
-      await deleteSession(btn.dataset.id);
+      await editSession(btn.dataset.id, true);
     } else if (action === "reset-session") {
-      await resetSession();
+      await editSession(state.activeSessionId, false);
     } else if (action === "inspect-context") {
       await inspectContext();
     } else if (action === "load-sessions") {
@@ -815,25 +896,42 @@ function bindEvents() {
 }
 
 /* ---------- public ---------- */
+function resetPlayground() {
+  if (state) {
+    state.abort?.abort();
+    state.messagesLoading?.abort();
+    state.sessionsLoading?.abort();
+    state.contextLoading?.abort();
+    clearInterval(state.liveTimer);
+  }
+  state = initialState();
+  try {
+    state.activeSessionId = localStorage.getItem(state.scope);
+  } catch {
+    // History is still available when storage is blocked.
+  }
+}
+
 export async function init(root, ctx) {
+  const firstInit = !section;
+  const newRoot = section !== root;
   section = root;
   ctxRef = ctx;
-  state.run = { phase: "idle", error: null, output: "", latency: null, ttft: null, stats: null, finish: null, model: null, device: null };
-  state.chatRun = { phase: "idle", error: null, latency: null, ttft: null, tokens: null };
-  section.querySelector("#playground-root").innerHTML = `<div class="skeleton-grid"><div class="skeleton-line" style="width:32%"></div><div class="skeleton-line" style="width:88%"></div><div class="skeleton-line" style="width:64%"></div></div>`;
-  bindEvents();
-  window.addEventListener("mie:global", () => {
-    if (!section || section.hidden || state.streaming) return;
-    render();
-  });
-  state.sessionsLoading = true;
-  render();
-  await loadSessions();
+  if (newRoot) bindEvents();
+  if (firstInit) {
+    resetPlayground();
+    window.addEventListener("mie:config", resetPlayground);
+    window.addEventListener("mie:global", () => {
+      if (!section.hidden && !busy()) render();
+    });
+  }
+  await refresh(root, ctx);
 }
 
 export async function refresh(root, ctx) {
   section = root;
   ctxRef = ctx;
-  if (state.streaming) return;
-  await loadSessions();
+  if (busy()) return;
+  clearContext();
+  await Promise.all([loadSessions(), loadMessages(state.activeSessionId)]);
 }

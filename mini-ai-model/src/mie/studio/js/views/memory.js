@@ -43,9 +43,9 @@ function renderStats() {
     <div class="stat accent"><p class="stat-label">Stored memories</p><p class="stat-value">${esc(String(s.total))}</p><p class="stat-sub">owner ${esc(s.owner_id)}</p></div>
     <div class="stat"><p class="stat-label">Active</p><p class="stat-value">${esc(String(s.active))}</p><p class="stat-sub">not expired</p></div>
     <div class="stat"><p class="stat-label">Pinned</p><p class="stat-value">${esc(String(s.pinned))}</p><p class="stat-sub">protected from pruning</p></div>
-    <div class="stat ${s.enabled ? "" : "warn"}"><p class="stat-label">Memory engine</p><p class="stat-value" style="font-size:var(--fs-lg)">${s.enabled ? "Enabled" : "Disabled"}</p><p class="stat-sub">${esc(String(s.expired))} expired</p></div>
+    <div class="stat ${s.enabled ? "" : "warn"}"><p class="stat-label">Memory engine</p><p class="u-text-lg stat-value">${s.enabled ? "Enabled" : "Disabled"}</p><p class="stat-sub">${esc(String(s.expired))} expired</p></div>
   </div>
-  ${Object.keys(s.by_category || {}).length ? `<div class="chips" style="margin-top:var(--s3)">${Object.entries(s.by_category).map(([c, n]) => `<span class="chip">${esc(titleCase(c))}: ${esc(String(n))}</span>`).join("")}</div>` : ""}`;
+  ${Object.keys(s.by_category || {}).length ? `<div class="u-mt-3 chips">${Object.entries(s.by_category).map(([c, n]) => `<span class="chip">${esc(titleCase(c))}: ${esc(String(n))}</span>`).join("")}</div>` : ""}`;
 }
 
 function memoryBadges(m) {
@@ -81,9 +81,9 @@ function renderMemoriesTab() {
   }
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">GET /api/v1/memory/memories</p><p class="panel-title">Long-term memory records</p></div>
+      <div><p class="panel-title">Long-term memory records</p></div>
       <div class="view-actions">
-        <select class="select" id="mem-filter" aria-label="Filter memories by category" style="min-height:36px;width:auto">
+        <select class="u-compact-control select" id="mem-filter" aria-label="Filter memories by category">
           <option value="">All categories</option>
           ${rememberCategoryOptions(state.filterCategory)}
         </select>
@@ -120,15 +120,15 @@ function renderRecallTab() {
   }
   return `<div class="grid-side">
     <div class="panel">
-      <div class="panel-head"><div><p class="kicker">POST /api/v1/memory/memories/retrieve</p><p class="panel-title">Recall test</p></div></div>
+      <div class="panel-head"><div><p class="panel-title">Recall test</p></div></div>
       <form id="recall-form" class="form-grid" novalidate>
         <div class="field">
           <label for="recall-query">Query</label>
           <textarea class="textarea" id="recall-query" name="query" placeholder="e.g. preferred report format" required>${esc(r.query)}</textarea>
           <p class="field-error" data-error-for="query"></p>
         </div>
-        <fieldset class="field" style="border:0;padding:0;margin:0">
-          <legend class="field-label" style="margin-bottom:6px">Categories (all when none ticked)</legend>
+        <fieldset class="u-fieldset-reset field">
+          <legend class="u-mb-label field-label">Categories (all when none ticked)</legend>
           <div class="chips">${CATEGORIES.map((c) => `<label class="checkbox-row"><input type="checkbox" name="categories" value="${c}" ${r.categories.includes(c) ? "checked" : ""} />${esc(titleCase(c))}</label>`).join("")}</div>
         </fieldset>
         <div class="form-row">
@@ -166,18 +166,18 @@ function renderSessionsTab() {
   const active = state.sessions.find((s) => s.session_id === state.activeSessionId);
   return `<div class="grid-side">
     <div class="panel">
-      <div class="panel-head"><div><p class="kicker">GET /api/v1/conversations/sessions</p><p class="panel-title">Session history</p></div></div>
+      <div class="panel-head"><div><p class="panel-title">Session history</p></div></div>
       ${list}
     </div>
     <div class="panel stack-lg">
-      <div class="panel-head" style="margin-bottom:0">
+      <div class="u-mb-0 panel-head">
         <div><p class="kicker">${active ? esc(active.session_id) : "No session selected"}</p><p class="panel-title">${esc(active ? active.title || "Untitled session" : "Turns & summary")}</p></div>
         <button class="btn btn-sm" type="button" data-action="summarise-session" ${!active || state.summaryLoading ? "disabled" : ""}>${icon("file", "icon-sm")}<span>${state.summaryLoading ? "Summarising…" : "Summarise"}</span></button>
       </div>
       ${state.summaryError ? errorHTML(state.summaryError, { retry: "summarise-session", compact: true }) : ""}
       ${state.summary ? `<div class="answer-model">
         <div class="answer-heading">${icon("file", "icon-sm")} ${state.summary.persisted ? "Stored summary memory" : "Preview only (not stored)"}</div>
-        <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(state.summary.summary_text || "No summary text returned.")}</p>
+        <p class="u-break-anywhere u-pre-wrap">${esc(state.summary.summary_text || "No summary text returned.")}</p>
         <div class="tape-meta"><span>sources <strong>${esc(String(state.summary.source_count ?? state.summary.sources_forgotten ?? "—"))}</strong></span><span>persisted <strong>${state.summary.persisted ? "yes" : "no"}</strong></span></div>
       </div>` : ""}
       ${renderMessages()}
@@ -192,22 +192,22 @@ function renderPolicyTab() {
   const ttlFields = ["short_term", "long_term", "preference", "project", "knowledge", "summary"];
   const disabled = Array.isArray(s.disabled_categories) ? s.disabled_categories : [];
   return `<div class="panel">
-    <div class="panel-head"><div><p class="kicker">GET / PUT /api/v1/memory/settings</p><p class="panel-title">Memory policy for owner ${esc(s.owner_id)}</p></div></div>
+    <div class="panel-head"><div><p class="panel-title">Memory policy for owner ${esc(s.owner_id)}</p></div></div>
     <form id="policy-form" class="form-grid" novalidate>
       <div class="grid-2">
         <label class="switch"><input type="checkbox" name="enabled" ${s.enabled ? "checked" : ""} /><span class="switch-track" aria-hidden="true"></span><span>Memory engine enabled</span></label>
         <label class="switch"><input type="checkbox" name="summarise_sessions" ${s.summarise_sessions ? "checked" : ""} /><span class="switch-track" aria-hidden="true"></span><span>Allow session summarisation</span></label>
       </div>
-      <fieldset class="field" style="border:0;padding:0;margin:0">
-        <legend class="field-label" style="margin-bottom:6px">Disabled categories (refused on create and hidden from recall)</legend>
+      <fieldset class="u-fieldset-reset field">
+        <legend class="u-mb-label field-label">Disabled categories (refused on create and hidden from recall)</legend>
         <div class="chips">${CATEGORIES.map((c) => `<label class="checkbox-row"><input type="checkbox" name="disabled" value="${c}" ${disabled.includes(c) ? "checked" : ""} />${esc(titleCase(c))}</label>`).join("")}</div>
       </fieldset>
-      <div class="field" style="max-width:260px">
+      <div class="u-max-w-260px field">
         <label for="policy-max">Maximum stored memories</label>
         <input class="input" id="policy-max" name="max_memories" type="number" min="1" max="1000000" value="${esc(String(s.max_memories ?? 10000))}" />
       </div>
-      <fieldset class="field" style="border:0;padding:0;margin:0">
-        <legend class="field-label" style="margin-bottom:6px">TTL in hours (blank = never expires)</legend>
+      <fieldset class="u-fieldset-reset field">
+        <legend class="u-mb-label field-label">TTL in hours (blank = never expires)</legend>
         <div class="form-row">
           ${ttlFields
             .map((f) => `<div class="field"><label for="ttl-${f}">${esc(titleCase(f))}</label><input class="input" id="ttl-${f}" name="ttl_${f}" type="number" min="0.01" step="0.5" placeholder="no expiry" value="${esc(s[`${f}_ttl_hours`] ?? "")}" /></div>`)
@@ -240,9 +240,9 @@ function render() {
     state.tab === "sessions" ? renderSessionsTab() : renderPolicyTab();
   root.innerHTML = `
     ${renderStats()}
-    <div class="panel" style="padding:var(--s3) var(--s4)">
-      <div class="panel-head" style="margin-bottom:0;align-items:center">
-        <div><p class="kicker" style="margin:0">Memory workspace</p></div>
+    <div class="u-compact-panel panel">
+      <div class="u-mb-0 u-align-center panel-head">
+        <div><p class="u-m-0 kicker">Memory workspace</p></div>
         <div class="segmented" role="group" aria-label="Memory sections">
           ${tabs.map(([key, label]) => `<button type="button" data-action="set-tab" data-tab="${key}" aria-pressed="${state.tab === key}">${esc(label)}</button>`).join("")}
         </div>
@@ -328,7 +328,7 @@ function memoryFormHTML(m = {}) {
     </div>
     <div class="form-row">
       <div class="field"><label for="mm-expires">Expires at (optional)</label><input class="input" id="mm-expires" name="expires_at" type="datetime-local" /></div>
-      <label class="checkbox-row" style="align-self:end"><input type="checkbox" name="pinned" ${m.pinned ? "checked" : ""} /> Pinned</label>
+      <label class="u-self-end checkbox-row"><input type="checkbox" name="pinned" ${m.pinned ? "checked" : ""} /> Pinned</label>
     </div>`;
 }
 
@@ -360,7 +360,7 @@ function parseMemoryForm(fd) {
 function openCreateMemory() {
   openModal({
     title: "Add a memory",
-    kicker: "POST /api/v1/memory/memories",
+    kicker: "MIE Studio",
     submitLabel: "Store memory",
     bodyHTML: memoryFormHTML(),
     async onSubmit(fd) {
@@ -379,7 +379,7 @@ function openEditMemory(id) {
   if (!m) return;
   openModal({
     title: "Edit memory",
-    kicker: "PATCH /api/v1/memory/memories/{id}",
+    kicker: "MIE Studio",
     submitLabel: "Save changes",
     bodyHTML: memoryFormHTML(m),
     onOpen(form) {

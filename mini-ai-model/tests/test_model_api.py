@@ -27,6 +27,31 @@ def _client(settings: Settings, catalog, *, vram_mb: int | None = None) -> TestC
     return TestClient(app)
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_restart_recovers_model_state(
+    settings: Settings, file_server: FileServer, missing: bool
+) -> None:
+    model, payload = make_model(payload=b"weights", base_url=file_server.base_url)
+    file_server.payloads[f"/{model.model_id}.gguf"] = payload
+    catalog = catalog_of(model)
+    with _client(settings, catalog) as client:
+        manager = client.app.state.manager
+        manager.download(model.model_id)
+        manager.load(model.model_id)
+        manager.reconcile_runtime()
+        assert manager.state(model.model_id).value == "ready"
+    if missing:
+        (settings.model_directory / model.model_id / model.files[0].name).unlink()
+    with _client(settings, catalog) as restarted:
+        listing = restarted.get("/api/v1/models").json()
+        assert listing["loaded_model"] is None
+        assert listing["models"][0]["state"] == ("error" if missing else "installed")
+        if not missing:
+            loaded = restarted.post(f"/api/v1/models/{model.model_id}/load")
+            assert loaded.status_code == 200
+            assert loaded.json()["state"] == "ready"
+
+
 def test_bundled_catalog_is_listed(client: TestClient) -> None:
     response = client.get("/api/v1/models")
     assert response.status_code == 200

@@ -1,239 +1,225 @@
-import { api } from "../api.js";
+import { changeLoadedModel, loadControl, runtimeSnapshot } from "./models.js";
 import {
   esc, icon, pill, errorHTML, skeletonPanel, skeletonCards, emptyHTML,
-  formatNumber, formatDuration, formatDate, formatBytes, titleCase, statusClass, setBusy, toast,
+  formatNumber, formatDuration, formatDate, formatBytes, formatMs, titleCase, setBusy,
 } from "../ui.js";
 
 let section;
 let ctxRef;
-
-function pct(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-}
+let pending = false;
 
 function meter(percent, label, warnAt = 85) {
-  const value = pct(percent);
+  if (percent == null || !Number.isFinite(Number(percent))) return "";
+  const value = Math.max(0, Math.min(100, Number(percent)));
   const tone = value >= warnAt ? "warn" : "";
   return `<div>
-    <div class="progress ${tone}" role="img" aria-label="${esc(label)}: ${formatNumber(value, 1)} percent used">
-      <div class="progress-bar" style="width:${value}%"></div>
-    </div>
+    <progress class="progress ${tone}" max="100" value="${value}" aria-label="${esc(label)}"></progress>
     <div class="progress-label"><span>${esc(label)}</span><span>${formatNumber(value, 1)}%</span></div>
   </div>`;
 }
 
-function renderStatus() {
+function renderStatus(snapshot) {
   const host = section.querySelector("#dash-status");
-  const g = ctxRef.global;
-  if (!g.health && !g.runtime && g.errors.health) {
-    host.innerHTML = errorHTML(g.errors.health, { retry: "dashboard" });
+  const { health, runtime, inference, errors, models, loadedAt } = ctxRef.global;
+  if (!health && !runtime && !inference && !models) {
+    host.innerHTML = errors.health ? errorHTML(errors.health, { retry: "dashboard" }) : skeletonPanel(5);
     return;
   }
-  if (!g.health) {
-    host.innerHTML = `<div class="grid-2">${skeletonPanel(5)}${skeletonPanel(5)}</div>`;
-    return;
-  }
-  const health = g.health;
-  const runtime = g.runtime;
-  const inference = g.inference;
-  const models = g.models;
-  const checks = health.checks || {};
-  const loaded = (models && models.loaded_model) || (inference && inference.loaded_model) || (runtime && runtime.loaded_model) || null;
-  const backendAvailable = inference ? inference.backend_available : null;
-
-  const checkHtml = Object.entries(checks)
-    .map(([name, check]) => `<span class="badge ${check.status === "ok" ? "badge-ok" : "badge-danger"}" title="${esc(check.detail || "")}">${icon(check.status === "ok" ? "check" : "alert", "icon-sm")}${esc(titleCase(name))}</span>`)
-    .join("");
+  const { loaded, current, available, ready, transition } = snapshot;
+  const stats = inference?.last_generation;
+  const device = loaded ? inference?.device || runtime?.device : null;
+  const installed = models?.models.filter((m) => m.installed).length;
+  const backend = inference?.backend || runtime?.backend;
+  const issue = !runtime ? errors.runtime?.message || "Cannot confirm the runtime status."
+    : !available ? runtime.backend_reason || inference?.backend_reason || "The inference backend is unavailable."
+    : runtime.runtime_error;
+  const status = issue ? pill("error", "Check runtime")
+    : transition ? pill(transition.state)
+    : ready ? pill("ready", "Ready for chat")
+    : loaded ? pill("pending", "Inference pending")
+    : pill("neutral", "Idle");
+  const title = current?.display_name || loaded || transition?.display_name || (runtime ? "No model loaded" : "Runtime unavailable");
+  const detail = issue || (transition ? "Wait for the model operation to finish, then refresh."
+    : ready ? [backend, device?.toUpperCase(), current?.quantization].filter(Boolean).join(" · ")
+    : loaded ? "The model is loaded. Refresh the runtime to confirm it can generate."
+    : installed ? "Load an installed model to start a conversation." : "Open the model catalog to choose a download.");
+  const checks = Object.entries(health?.checks || {}).map(([name, check]) => {
+    const label = titleCase(name);
+    if (check.status === "ok") return `<span title="${esc(check.detail)}">${icon("check", "icon-sm")} ${esc(label)}</span>`;
+    return `<span class="badge ${check.status === "degraded" ? "badge-warn" : "badge-danger"}" title="${esc(check.detail)}">${esc(label)} · ${esc(check.status)}</span>`;
+  }).join("");
 
   host.innerHTML = `
-    <div class="panel panel-raised">
+    <section class="panel panel-raised runtime-overview">
       <div class="panel-head">
         <div>
-          <p class="kicker">GET /health · ${esc(health.environment || "local")}</p>
-          <p class="panel-title">${esc(health.app_name || "MIE API")} <span class="badge badge-accent">v${esc(health.version || "?")}</span></p>
+          ${status}
+          <h3 class="runtime-title">${esc(title)}</h3>
+          <p class="hint">${esc(detail)}</p>
         </div>
-        <div class="chips">${checkHtml || pill(health.status, health.status)}</div>
+        <div class="chips runtime-actions">
+          ${ready ? `<a class="btn btn-primary" href="#/playground">${icon("terminal")} Open playground</a>` : ""}
+          <a class="btn ${ready || issue ? "" : "btn-primary"}" href="#/models">${icon("box")} Manage models</a>
+          ${issue ? `<a class="btn" href="#/settings">${icon("settings")} Check settings</a>` : ""}
+        </div>
       </div>
       <div class="grid-4">
-        <div class="stat accent">
-          <p class="stat-label">API status</p>
-          <p class="stat-value">${esc(titleCase(health.status))}</p>
-          <p class="stat-sub">checked ${esc(formatDate(health.checked_at))}</p>
+        <div class="stat">
+          <p class="stat-label">Installed models</p>
+          <p class="stat-value">${formatNumber(installed, 0)}</p>
+          <p class="stat-sub">${models ? `${formatNumber(models.count, 0)} in the catalog` : "Catalog unavailable"}</p>
         </div>
         <div class="stat">
-          <p class="stat-label">Uptime</p>
-          <p class="stat-value">${esc(formatDuration(health.uptime_seconds))}</p>
-          <p class="stat-sub">since ${esc(formatDate(health.started_at))}</p>
+          <p class="stat-label">Last response</p>
+          <p class="stat-value">${formatMs(stats?.duration_ms)}</p>
+          <p class="stat-sub">${stats?.completion_tokens != null ? `${formatNumber(stats.completion_tokens, 0)} output tokens` : !inference ? "Metrics unavailable" : !stats ? "No generations yet" : "Token count unavailable"}</p>
         </div>
-        <div class="stat ${loaded ? "accent" : "warn"}">
-          <p class="stat-label">Loaded model</p>
-          <p class="stat-value" style="font-size:var(--fs-md);overflow-wrap:anywhere">${esc(loaded || "None loaded")}</p>
-          <p class="stat-sub">${models ? `${models.count} model${models.count === 1 ? "" : "s"} registered` : "registry unavailable"}</p>
+        <div class="stat">
+          <p class="stat-label">Generation speed</p>
+          <p class="stat-value">${formatNumber(stats?.tokens_per_second, 1)}</p>
+          <p class="stat-sub">Tokens per second · last response</p>
         </div>
-        <div class="stat ${backendAvailable === false ? "danger" : backendAvailable ? "accent" : ""}">
-          <p class="stat-label">Inference backend</p>
-          <p class="stat-value" style="font-size:var(--fs-md)">${inference ? esc(backendAvailable ? inference.backend : "Unavailable") : "—"}</p>
-          <p class="stat-sub">${esc(inference ? inference.backend_reason || "reported ready" : "status not loaded")}</p>
-        </div>
-      </div>
-      <div class="callout ${g.errors.runtime ? "danger" : "accent"}" style="margin-top:var(--s4)">
-        ${icon(g.errors.runtime ? "alert" : "info")}
-        <div>
-          ${g.errors.runtime
-            ? `<strong>Runtime status unavailable.</strong> ${esc(g.errors.runtime.message)}`
-            : loaded
-              ? `<strong>Engine ready.</strong> ${esc(loaded)} is loaded${runtime ? ` on ${esc(runtime.device || "auto device")} with ${esc(String(runtime.threads ?? "—"))} threads` : ""}. <a href="#/playground">Stream a prompt →</a>`
-              : `<strong>No model is loaded.</strong> Generation and planning will return a clear error until one is loaded. <a href="#/models">Open Model Manager →</a>`}
+        <div class="stat">
+          <p class="stat-label">Server uptime</p>
+          <p class="stat-value">${formatDuration(health?.uptime_seconds)}</p>
+          <p class="stat-sub">${health ? `${esc(health.app_name)} v${esc(health.version)} · ${health.status === "ok" ? "Online" : esc(titleCase(health.status))}` : "Health unavailable"}</p>
         </div>
       </div>
-    </div>`;
+      <div class="tape-meta">${checks}<span>Updated ${esc(formatDate(loadedAt))}</span></div>
+    </section>
+    ${errors.health ? errorHTML(errors.health, { retry: "dashboard", compact: true }) : ""}`;
 }
 
 function renderHardware() {
   const host = section.querySelector("#dash-hardware");
-  const g = ctxRef.global;
-  if (g.errors.hardware) {
-    host.innerHTML = errorHTML(g.errors.hardware, { retry: "dashboard" });
+  const { hardware, errors, runtime } = ctxRef.global;
+  if (!hardware) {
+    host.innerHTML = errors.hardware ? errorHTML(errors.hardware, { retry: "dashboard" }) : skeletonCards(3);
     return;
   }
-  if (!g.hardware) {
-    host.innerHTML = skeletonCards(3);
-    return;
-  }
-  const hw = g.hardware;
-  const cpu = hw.cpu || {};
-  const mem = hw.memory || {};
-  const disk = hw.disk || {};
-  const gpu = hw.gpu || {};
-  const devices = Array.isArray(gpu.devices) ? gpu.devices : [];
-  const gpuHtml = gpu.available && devices.length
-    ? `<div class="grid-2">${devices
-        .map((dev) => {
-          const used = Number(dev.vram_used_mb) || 0;
-          const total = Number(dev.vram_total_mb) || 0;
-          const ratio = total ? (used / total) * 100 : 0;
-          return `<div class="stat">
-            <p class="stat-label">GPU ${esc(String(dev.index ?? 0))}</p>
-            <p class="stat-value" style="font-size:var(--fs-md)">${esc(dev.name || "GPU")}</p>
-            <p class="stat-sub">${formatBytes(used * 1024 * 1024)} used of ${formatBytes(total * 1024 * 1024)} · driver ${esc(dev.driver_version || "—")}${dev.temperature_c !== null && dev.temperature_c !== undefined ? ` · ${esc(String(dev.temperature_c))} °C` : ""}${dev.utilization_percent !== null && dev.utilization_percent !== undefined ? ` · ${esc(String(dev.utilization_percent))}% util` : ""}</p>
-            <div style="margin-top:var(--s3)">${meter(ratio, "VRAM", 90)}</div>
-          </div>`;
-        })
-        .join("")}</div>`
-    : `<div class="callout warn">${icon("alert")}<div><strong>No usable GPU reported.</strong> ${esc(gpu.reason || "The hardware probe did not return a GPU device. CPU inference may still work.")}</div></div>`;
-
+  const { cpu, memory, disk, gpu } = hardware;
+  const devices = gpu.devices || [];
+  const gpuHtml = gpu.available && devices.length ? devices.map((dev) => {
+    const usage = dev.vram_used_mb == null ? null : 100 * dev.vram_used_mb / dev.vram_total_mb;
+    const details = [
+      `${formatBytes(dev.vram_total_mb * 1024 ** 2)} VRAM`,
+      dev.temperature_c == null ? "" : `${dev.temperature_c} °C`,
+      dev.utilization_percent == null ? "" : `${dev.utilization_percent}% utilization`,
+    ];
+    return `<div class="stat">
+      <p class="stat-label">GPU${devices.length > 1 ? ` ${esc(dev.index)}` : ""}</p>
+      <p class="u-text-md stat-value">${esc(dev.name)}</p>
+      <p class="stat-sub">${esc(details.filter(Boolean).join(" · "))}</p>
+      ${usage == null ? "" : `<div class="u-mt-3">${meter(usage, "VRAM in use", 90)}</div>`}
+    </div>`;
+  }).join("") : `<div class="stat">
+    <p class="stat-label">GPU</p>
+    <p class="u-text-md stat-value">No GPU reported</p>
+    <p class="stat-sub">${esc(gpu.reason || "GPU measurements are unavailable.")}</p>
+  </div>`;
   host.innerHTML = `
-    <div class="grid-3">
+    <div class="grid-4">
       <div class="stat">
         <p class="stat-label">CPU</p>
-        <p class="stat-value" style="font-size:var(--fs-md);overflow-wrap:anywhere">${esc(cpu.model || "Unknown processor")}</p>
-        <p class="stat-sub">${esc(String(cpu.logical_cores ?? "—"))} logical cores${cpu.physical_cores ? ` · ${esc(String(cpu.physical_cores))} physical` : ""}</p>
-        <div class="tape-meta"><span>OS <strong>${esc(`${hw.os?.system || ""} ${hw.os?.release || ""}`.trim() || "—")}</strong></span><span>Python <strong>${esc(hw.python?.version || "—")}</strong></span></div>
+        <p class="u-break-anywhere u-text-md stat-value">${esc(cpu.model || "Unknown processor")}</p>
+        <p class="stat-sub">${formatNumber(cpu.logical_cores, 0)} logical cores${cpu.physical_cores ? ` · ${formatNumber(cpu.physical_cores, 0)} physical` : ""}</p>
       </div>
-      <div class="stat ${Number(mem.used_percent) >= 85 ? "warn" : ""}">
-        <p class="stat-label">System memory</p>
-        <p class="stat-value">${esc(formatNumber(mem.available_gb, 2))} <span style="font-size:var(--fs-sm);color:var(--muted)">GB free</span></p>
-        <p class="stat-sub">${esc(formatNumber(mem.total_gb, 2))} GB total</p>
-        <div style="margin-top:var(--s3)">${meter(mem.used_percent, "RAM in use", 85)}</div>
+      ${gpuHtml}
+      <div class="stat ${memory.used_percent >= 85 ? "warn" : ""}">
+        <p class="stat-label">Available RAM</p>
+        <p class="stat-value">${formatNumber(memory.available_gb, 1)} GB</p>
+        <p class="stat-sub">${formatNumber(memory.total_gb, 1)} GB total</p>
+        <div class="u-mt-3">${meter(memory.used_percent, "RAM in use")}</div>
       </div>
-      <div class="stat ${Number(disk.used_percent) >= 90 ? "warn" : ""}">
-        <p class="stat-label">Model storage disk</p>
-        <p class="stat-value">${esc(formatNumber(disk.free_gb, 1))} <span style="font-size:var(--fs-sm);color:var(--muted)">GB free</span></p>
-        <p class="stat-sub">${esc(formatNumber(disk.total_gb, 1))} GB total</p>
-        <div style="margin-top:var(--s3)">${meter(disk.used_percent, "Disk in use", 90)}</div>
+      <div class="stat ${disk.used_percent >= 90 ? "warn" : ""}">
+        <p class="stat-label">Free disk space</p>
+        <p class="stat-value">${formatNumber(disk.free_gb, 1)} GB</p>
+        <p class="stat-sub">${formatNumber(disk.total_gb, 1)} GB total</p>
+        <div class="u-mt-3">${meter(disk.used_percent, "Disk in use", 90)}</div>
       </div>
     </div>
-    <div style="margin-top:var(--s4)">${gpuHtml}</div>
-    <p class="hint" style="margin-top:var(--s3)">Captured ${esc(formatDate(hw.captured_at))} · PyTorch ${hw.torch?.installed ? `installed ${esc(hw.torch.version || "")}` : "not installed"}${hw.torch?.cuda_available !== null && hw.torch?.cuda_available !== undefined ? ` · CUDA ${hw.torch.cuda_available ? "available" : "unavailable"}` : ""}</p>`;
+    <div class="tape-meta">
+      <span>${esc(hardware.os.system)} ${esc(hardware.os.release)}</span>
+      <span>Python ${esc(hardware.python.version)}</span>
+      <span>PyTorch ${hardware.torch.installed ? esc(hardware.torch.version) : "not installed"}</span>
+      ${runtime && gpu.available ? `<span>GPU offload ${runtime.gpu_offload ? "active" : runtime.supports_gpu_offload ? "inactive" : "unsupported by this backend"}</span>` : ""}
+      <span>Captured ${esc(formatDate(hardware.captured_at))}</span>
+    </div>`;
 }
 
-function renderModels() {
+function renderModels(snapshot) {
   const host = section.querySelector("#dash-models");
-  const g = ctxRef.global;
-  if (g.errors.models) {
-    host.innerHTML = errorHTML(g.errors.models, { retry: "dashboard" });
+  const { models, errors } = ctxRef.global;
+  if (!models) {
+    host.innerHTML = errors.models ? errorHTML(errors.models, { retry: "dashboard" }) : skeletonPanel(4);
     return;
   }
-  if (!g.models) {
-    host.innerHTML = skeletonPanel(4);
-    return;
-  }
-  const list = Array.isArray(g.models.models) ? g.models.models : [];
+  const list = models.models.filter((m) => m.installed || m.state !== "not_installed");
   if (!list.length) {
-    host.innerHTML = emptyHTML("box", "No models registered", "The registry returned zero models. Add a GGUF file to the model folder, then run discovery in Model Manager.", `<a class="btn btn-sm" href="#/models">Open Model Manager</a>`);
+    host.innerHTML = emptyHTML("box", "No models installed", "Choose a model from the catalog and download its files before loading it.", `<a class="btn btn-sm" href="#/models">Browse models</a>`);
     return;
   }
-  host.innerHTML = `
-    <div class="table-wrap">
-      <table class="data">
-        <thead><tr><th>Model</th><th>State</th><th>Size</th><th>Licence</th><th class="num">Action</th></tr></thead>
-        <tbody>
-          ${list
-            .map((m) => `<tr>
-              <td><div class="mono" style="color:var(--heading)">${esc(m.display_name || m.model_id)}</div><div class="chip" style="margin-top:4px">${esc(m.model_id)}</div></td>
-              <td>${pill(m.state)}${m.error_message ? `<div class="field-error">${esc(m.error_message)}</div>` : ""}</td>
-              <td class="num">${esc(formatBytes(m.size_bytes))}</td>
-              <td>${esc(m.licence_spdx || "unspecified")}</td>
-              <td class="num"><button class="btn btn-sm ${m.state === "ready" ? "" : "btn-primary"}" type="button" data-action="${m.state === "ready" ? "unload" : "load"}" data-model="${esc(m.model_id)}" ${["loading", "unloading", "downloading"].includes(m.state) ? "disabled" : ""}>${m.state === "ready" ? "Unload" : m.installed ? "Load" : "Not installed"}</button></td>
-            </tr>`)
-            .join("")}
-        </tbody>
-      </table>
-    </div>`;
+  const rows = list.map((m) => {
+    const label = m.state === "downloading" ? "View progress" : "Manage";
+    const action = loadControl(m, snapshot) || `<a class="btn btn-sm" href="#/models">${label}</a>`;
+    const status = m.state === "ready" && !(snapshot.ready && m.model_id === snapshot.loaded)
+      ? pill("pending", "Check runtime") : pill(m.state);
+    const error = m.error_message || (m.state === "error" && m.detail);
+    return `<tr>
+      <td><strong>${esc(m.display_name || m.model_id)}</strong><div class="hint">${esc(m.quantization)} · ${esc(m.licence_spdx)}</div></td>
+      <td>${status}${error ? `<div class="field-error">${esc(error)}</div>` : ""}</td>
+      <td class="num">${formatBytes(m.size_bytes)}</td>
+      <td class="num">${action}</td>
+    </tr>`;
+  });
+  host.innerHTML = `<div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Model</th><th>State</th><th class="num">Size</th><th class="num">Action</th></tr></thead>
+      <tbody>${rows.join("")}</tbody>
+    </table>
+  </div>`;
 }
 
 function renderQuick() {
-  const host = section.querySelector("#dash-availability");
-  const g = ctxRef.global;
-  const loaded = (g.models && g.models.loaded_model) || (g.inference && g.inference.loaded_model) || null;
-  const backendOk = g.inference && g.inference.backend_available;
-  host.innerHTML = `
-    <div class="panel" style="margin-top:var(--s5)">
-      <div class="panel-head">
-        <div><p class="kicker">Next step</p><p class="panel-title">Work from the live runtime</p></div>
-        <span class="hint">${g.loadedAt ? `Refreshed ${esc(formatDate(g.loadedAt))}` : ""}</span>
-      </div>
-      <div class="grid-3">
-        <a class="tool-card" href="#/playground" style="text-decoration:none">
-          <h4>${icon("terminal", "icon-sm")} AI Playground</h4>
-          <p>${loaded ? `Stream from ${esc(loaded)} with live token and latency readouts.` : backendOk ? "Backend is ready. Load a model, then stream a prompt." : "Inference backend is unavailable. Open to see the reported reason."}</p>
-          <span class="badge ${loaded ? "badge-accent" : backendOk ? "badge-info" : "badge-warn"}">${loaded ? "ready to stream" : backendOk ? "model needed" : "backend unavailable"}</span>
-        </a>
-        <a class="tool-card" href="#/knowledge" style="text-decoration:none">
-          <h4>${icon("book", "icon-sm")} Knowledge Base</h4>
-          <p>Upload a PDF, Markdown, TXT, DOCX or CSV file, then test retrieval and inspect source passages.</p>
-          <span class="badge badge-info">grounded answers</span>
-        </a>
-        <a class="tool-card" href="#/tasks" style="text-decoration:none">
-          <h4>${icon("list", "icon-sm")} Task Planner</h4>
-          <p>Ask the loaded model for a validated, step-by-step plan and follow the queue status.</p>
-          <span class="badge ${loaded ? "badge-accent" : "badge-warn"}">${loaded ? "planner ready" : "needs loaded model"}</span>
-        </a>
-      </div>
-    </div>`;
+  const links = [
+    ["memory", "memory", "Conversation memory", "Find past messages and review saved context."],
+    ["knowledge", "book", "Knowledge base", "Add documents and test retrieval."],
+    ["evaluation", "flask", "Evaluation lab", "Compare model runs and review quality scores."],
+  ];
+  section.querySelector("#dash-availability").innerHTML = `<nav class="grid-3" aria-label="Studio shortcuts">
+    ${links.map(([route, glyph, title, description]) => `<a class="tool-card" href="#/${route}">
+      <h4>${icon(glyph)} ${title} ${icon("chevron", "icon-sm")}</h4>
+      <p>${description}</p>
+    </a>`).join("")}
+  </nav>`;
 }
 
 function renderAll() {
-  renderStatus();
+  if (section.hidden) return;
+  const snapshot = runtimeSnapshot(ctxRef.global);
+  renderStatus(snapshot);
   renderHardware();
-  renderModels();
-  renderQuick();
+  renderModels(snapshot);
 }
 
-async function actOnModel(button, action) {
-  const modelId = button.dataset.model;
-  const label = action === "load" ? "Loading model…" : "Unloading…";
-  setBusy(button, true, label);
+async function onClick(event) {
+  const button = event.target.closest("[data-action], [data-retry]");
+  if (!button || button.disabled || pending) return;
+  const action = button.dataset.action;
+  pending = true;
+  const controls = section.querySelectorAll("button:enabled");
+  controls.forEach((control) => { control.disabled = true; });
   try {
-    const result = await api(`/api/v1/models/${encodeURIComponent(modelId)}/${action}`, { method: "POST", body: {} });
-    toast(action === "load" ? "Model loaded" : "Model unloaded", {
-      tone: "ok",
-      sub: action === "load" ? `${result.loaded ? "Ready" : result.state} · ${result.loader || "local loader"}` : `${modelId} · ${result.state}`,
-    });
-    await ctxRef.refreshGlobal({ quiet: true });
-  } catch (err) {
-    toast(`Could not ${action} ${modelId}`, { tone: "error", sub: err.message });
+    if (action === "load" || action === "unload") {
+      setBusy(button, true, action === "load" ? "Loading…" : "Unloading…");
+      await changeLoadedModel(button.dataset.id, action, ctxRef);
+    } else {
+      setBusy(button, true, "Refreshing…");
+      await ctxRef.refreshGlobal({ quiet: true });
+    }
+  } finally {
+    pending = false;
+    controls.forEach((control) => { control.disabled = false; });
     setBusy(button, false);
   }
 }
@@ -241,40 +227,17 @@ async function actOnModel(button, action) {
 export async function init(root, ctx) {
   section = root;
   ctxRef = ctx;
-  section.querySelector("#dash-status").innerHTML = `<div class="grid-2">${skeletonPanel(5)}${skeletonPanel(5)}</div>`;
+  section.querySelector("#dash-status").innerHTML = skeletonPanel(5);
   section.querySelector("#dash-hardware").innerHTML = skeletonCards(3);
   section.querySelector("#dash-models").innerHTML = skeletonPanel(4);
-  section.querySelector("#dash-availability").innerHTML = "";
-  if (!section.dataset.bound) {
-    section.dataset.bound = "1";
-    section.addEventListener("click", async (event) => {
-      const refresh = event.target.closest('[data-action="refresh-dashboard"]');
-      if (refresh) {
-        setBusy(refresh, true, "Refreshing…");
-        await ctxRef.refreshGlobal({ quiet: true });
-        setBusy(refresh, false);
-        return;
-      }
-      const retry = event.target.closest("[data-retry]");
-      if (retry) {
-        await ctxRef.refreshGlobal({ quiet: true });
-        return;
-      }
-      const modelBtn = event.target.closest("[data-action='load'], [data-action='unload']");
-      if (modelBtn) await actOnModel(modelBtn, modelBtn.dataset.action);
-    });
-    window.addEventListener("mie:global", () => {
-      if (!section || section.hidden) return;
-      renderAll();
-    });
-  }
+  renderQuick();
+  section.addEventListener("click", onClick);
+  window.addEventListener("mie:global", renderAll);
   await ctx.refreshGlobal({ quiet: true });
-  renderAll();
 }
 
 export async function refresh(root, ctx) {
   section = root;
   ctxRef = ctx;
   await ctx.refreshGlobal({ quiet: true });
-  renderAll();
 }

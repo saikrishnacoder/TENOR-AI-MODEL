@@ -62,11 +62,48 @@ mie doctor
 mie models list
 ```
 
-Tests:
+## Using Studio
+
+Open **Model Manager**, choose an installed model and select **Load**. Wait for
+**Ready for chat** on the dashboard, then open **AI Playground**. The first
+message creates a saved conversation. **Direct stream** runs a single prompt
+without adding it to that conversation. After a server restart, load the
+installed weights again.
+
+Studio uses the same origin as its API. Open Studio on the target server to
+switch hosts. In **System Settings**, use **Test connection** to check the
+current form values before saving. Changing the owner reloads Studio. An
+owner ID groups records and does not authenticate a user. With token
+authentication enabled, only a loopback-only server can supply a token
+automatically to a local client. A manual token stays in the current tab.
+
+## Tests
+
+Run the Python suite and the dependency-free JavaScript tests with Node 22.7
+or newer.
 
 ```powershell
 python -m pytest
+node --test tests/studio_api.test.mjs
 ```
+
+For real inference checks, install a catalog model and start the local service
+on port 8000. Load the model in Studio. Run these commands in another shell
+with the same Python environment. The DOM test uses jsdom only for testing.
+
+```powershell
+npm install --prefix test_tmp/studio-checks --no-save --package-lock=false --ignore-scripts jsdom@26.1.0
+$env:NODE_PATH = (Resolve-Path test_tmp/studio-checks/node_modules).Path
+$env:MIE_RUN_INTEGRATION = "1"
+python -m pytest -q -rs
+node --test tests/studio_live.test.mjs
+```
+
+The Python integration tests copy the registry into a temporary directory
+and use the installed weights. The Studio test exercises all ten views,
+navigation, connection testing, direct streaming and two saved chat turns.
+It verifies the history and deletes the session under its unique test owner.
+Use a browser for visual checks at desktop and mobile widths.
 
 Detailed guides: [installation](docs/installation.md),
 [inference](docs/inference.md) and [development](docs/development.md).

@@ -130,7 +130,22 @@ class TestFrontendAccessibility:
         assert 'role="status"' in html
         assert 'role="img"' in html
 
-    def test_modular_playground_assets_are_served(self, html: str, client: TestClient) -> None:
+    def test_studio_modules_are_served(self, html: str, client: TestClient) -> None:
+        routes = (
+            "dashboard",
+            "playground",
+            "models",
+            "memory",
+            "knowledge",
+            "agents",
+            "tasks",
+            "evaluation",
+            "training",
+            "settings",
+        )
+        for route in routes:
+            assert html.count(f'data-view="{route}"') == 1
+            assert html.count(f'data-route="{route}"') == 1
         assert 'data-view="playground"' in html
         assert 'id="playground-root"' in html
         assert '<script type="module" src="./js/main.js"></script>' in html
@@ -138,14 +153,20 @@ class TestFrontendAccessibility:
         for path in (
             "/js/main.js",
             "/js/api.js",
-            "/js/views/playground.js",
-            "/js/views/models.js",
+            "/js/store.js",
+            "/js/ui.js",
+            "/js/download.js",
+            *(f"/js/views/{route}.js" for route in routes),
             "/css/main.css",
             "/assets/favicon.svg",
         ):
             response = client.get(path)
             assert response.status_code == 200, path
             assert response.content
+            if path.endswith(".js"):
+                assert ' style="' not in response.text, path
+        assert ' style="' not in html
+        assert "style-src 'self';" in client.get("/").headers["content-security-policy"]
 
         playground = client.get("/js/views/playground.js").text
         assert "/api/v1/conversations/sessions" in playground

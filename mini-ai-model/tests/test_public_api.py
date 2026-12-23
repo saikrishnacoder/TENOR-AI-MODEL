@@ -315,8 +315,7 @@ def test_cors_allows_only_configured_origins(tmp_path: Path) -> None:
         "/api/v1/inference/status", headers={"Origin": "http://localhost:5173"}
     )
     assert (
-        status_response.headers["access-control-expose-headers"]
-        == "X-Request-ID, X-Generation-ID"
+        status_response.headers["access-control-expose-headers"] == "X-Request-ID, X-Generation-ID"
     )
 
     denied = client.options(

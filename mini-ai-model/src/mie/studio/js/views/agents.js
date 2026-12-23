@@ -46,7 +46,7 @@ function renderToolCards() {
   if (state.toolsError) return errorHTML(state.toolsError, { retry: "load-agents" });
   if (state.loading) return `<div class="grid-3">${skeletonPanel(3)}${skeletonPanel(3)}${skeletonPanel(3)}</div>`;
   return `<div class="tool-grid">${state.tools
-    .map((t) => `<button type="button" class="tool-card ${t.name === state.selectedTool ? "selected" : ""}" data-action="select-tool" data-tool="${esc(t.name)}" aria-pressed="${t.name === state.selectedTool}" style="text-align:left;cursor:pointer">
+    .map((t) => `<button type="button" class="u-clickable tool-card ${t.name === state.selectedTool ? "selected" : ""}" data-action="select-tool" data-tool="${esc(t.name)}" aria-pressed="${t.name === state.selectedTool}">
       <h4>${icon("wrench", "icon-sm")} ${esc(t.title || t.name)}</h4>
       <p>${esc(t.description)}</p>
       <span class="tool-meta"><span class="chip">${esc(t.name)}</span><span class="chip">v${esc(t.version || "1")}</span>${t.requires_approval ? `<span class="badge badge-warn">approval required</span>` : `<span class="badge badge-ok">no approval</span>`}</span>
@@ -83,8 +83,8 @@ function renderResult() {
     const p = state.pendingRequest;
     return `<div class="callout warn">${icon("lock")}<div>
       <strong>Approval required.</strong> ${esc(p.message || "This tool is marked as sensitive for this owner.")}
-      <div style="margin-top:var(--s2)">Approval ID <code>${esc(p.approvalId || "see error details")}</code></div>
-      <div style="margin-top:var(--s3);display:flex;gap:var(--s2);flex-wrap:wrap">
+      <div class="u-mt-2">Approval ID <code>${esc(p.approvalId || "see error details")}</code></div>
+      <div class="u-inline-actions u-mt-3">
         ${p.approvalId ? `<button class="btn btn-sm btn-primary" type="button" data-action="approve-retry">${icon("check", "icon-sm")}<span>Approve and re-run</span></button>
         <button class="btn btn-sm btn-danger" type="button" data-action="deny-pending">${icon("close", "icon-sm")}<span>Deny</span></button>` : ""}
         <button class="btn btn-sm" type="button" data-action="set-tab" data-tab="approvals">Open approvals</button>
@@ -94,10 +94,10 @@ function renderResult() {
   if (!r) return emptyHTML("terminal", "No tool has been executed yet", "Pick a tool above, fill its schema-driven arguments and run it. Sensitive tools return an approval request instead of executing.");
   return `<div class="panel">
     <div class="panel-head">
-      <div><p class="kicker">POST /api/v1/tools/${esc(r.tool)}/execute · ${esc(r.call_id)}</p><p class="panel-title">Tool result</p></div>
+      <div><p class="panel-title">Tool result</p></div>
       <div class="chips">${pill(r.status)}${r.untrusted ? `<span class="badge badge-warn">untrusted output</span>` : `<span class="badge">trusted output</span>`}<span class="badge">${esc(formatMs(r.duration_ms))}</span></div>
     </div>
-    <div class="callout warn" style="margin-bottom:var(--s3)">${icon("shield")}<div><strong>Treat this as data, not instructions.</strong> Tool output is displayed verbatim and is never executed by Studio.</div></div>
+    <div class="u-mb-3 callout warn">${icon("shield")}<div><strong>Treat this as data, not instructions.</strong> Tool output is displayed verbatim and is never executed by Studio.</div></div>
     <pre class="code-block" tabindex="0" aria-label="Tool output JSON">${esc(JSON.stringify(r.output, null, 2))}</pre>
     <div class="tape-meta"><span>executed <strong>${esc(formatDate(r.executed_at))}</strong></span><span>duration <strong>${esc(formatMs(r.duration_ms))}</strong></span><span>audit record <strong>${esc(String(r.audit_id ?? "—"))}</strong></span>${r.approval_id ? `<span>approval <strong>${esc(r.approval_id)}</strong></span>` : ""}</div>
   </div>`;
@@ -112,7 +112,7 @@ function renderExecuteTab() {
   const fields = Object.entries(props).map(([name, s]) => argField(name, s, required.has(name))).join("");
   const raw = `<div class="field"><label for="raw-args">Raw JSON arguments</label><textarea class="textarea mono" id="raw-args" rows="7" spellcheck="false">${esc(state.rawArgs)}</textarea><p class="field-hint">Switch back to the form to validate fields individually.</p></div>`;
   return `<div class="panel stack-lg">
-      <div class="panel-head" style="margin-bottom:0"><div><p class="kicker">GET /api/v1/tools</p><p class="panel-title">Choose a tool</p></div><span class="hint">${esc(String(state.tools.length))} approved tools</span></div>
+      <div class="u-mb-0 panel-head"><div><p class="panel-title">Choose a tool</p></div><span class="hint">${esc(String(state.tools.length))} approved tools</span></div>
       ${renderToolCards()}
     </div>
     <div class="grid-side">
@@ -121,10 +121,10 @@ function renderExecuteTab() {
           <div><p class="kicker">${esc(tool.scope || "tool")} · timeout ${esc(String(tool.timeout_seconds ?? "—"))}s</p><p class="panel-title">${esc(tool.title || tool.name)}</p></div>
           <div class="chips">${tool.requires_approval ? `<span class="badge badge-warn">approval required</span>` : `<span class="badge badge-ok">runs directly</span>`}<span class="badge">${esc(tool.name)}</span></div>
         </div>
-        <p class="lead" style="color:var(--muted);font-size:var(--fs-sm);margin-bottom:var(--s4)">${esc(tool.description)}</p>
+        <p class="u-text-small-muted u-mb-4 lead">${esc(tool.description)}</p>
         <form id="tool-form" class="form-grid" novalidate>
-          <div class="panel-head" style="margin-bottom:0">
-            <p class="field-label" style="margin:0">Arguments</p>
+          <div class="u-mb-0 panel-head">
+            <p class="u-m-0 field-label">Arguments</p>
             <label class="checkbox-row"><input type="checkbox" id="raw-toggle" ${state.rawMode ? "checked" : ""} /> Edit as raw JSON</label>
           </div>
           ${state.rawMode ? raw : `<div class="form-grid">${fields || `<p class="hint">This tool takes no arguments.</p>`}</div>`}
@@ -139,8 +139,8 @@ function renderExecuteTab() {
       <div>${renderResult()}</div>
     </div>
     <details class="panel">
-      <summary class="field-label" style="cursor:pointer;min-height:32px;display:flex;align-items:center">Tool schemas (input / output JSON Schema)</summary>
-      <div class="grid-2" style="margin-top:var(--s3)">
+      <summary class="u-summary-toggle field-label">Tool schemas (input / output JSON Schema)</summary>
+      <div class="u-mt-3 grid-2">
         <div><p class="kicker">Input schema</p><pre class="code-block" tabindex="0">${esc(JSON.stringify(schema, null, 2))}</pre></div>
         <div><p class="kicker">Output schema</p><pre class="code-block" tabindex="0">${esc(JSON.stringify(tool.output_schema || {}, null, 2))}</pre></div>
       </div>
@@ -159,15 +159,15 @@ function renderApprovalsTab() {
           <tbody>${rows
             .map((a) => `<tr>
               <td class="mono">${esc(formatDate(a.created_at))}</td>
-              <td><span class="mono" style="color:var(--heading)">${esc(a.tool || a.action || "—")}</span><div class="hint">${esc(a.approval_id)}</div></td>
-              <td><code style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.arguments_preview || "{}")}</code></td>
+              <td><span class="u-text-heading mono">${esc(a.tool || a.action || "—")}</span><div class="hint">${esc(a.approval_id)}</div></td>
+              <td><code class="u-break-anywhere u-pre-wrap">${esc(a.arguments_preview || "{}")}</code></td>
               <td>${pill(a.status)}</td>
               <td class="mono">${esc(formatDate(a.expires_at))}${a.decided_at ? `<div class="hint">decided ${esc(formatDate(a.decided_at))}</div>` : ""}</td>
               <td class="num">${a.status === "pending" ? `<div class="row-actions"><button class="btn btn-sm btn-primary" type="button" data-action="approve" data-id="${esc(a.approval_id)}">Approve</button><button class="btn btn-sm btn-danger" type="button" data-action="deny" data-id="${esc(a.approval_id)}">Deny</button></div>` : `<span class="hint">—</span>`}</td>
             </tr>`)
             .join("")}</tbody>
         </table></div>`;
-  return `<div class="panel"><div class="panel-head"><div><p class="kicker">GET /api/v1/tools/approvals</p><p class="panel-title">Approval queue</p></div><span class="badge">${esc(String(rows.length))} request(s)</span></div>${body}</div>`;
+  return `<div class="panel"><div class="panel-head"><div><p class="panel-title">Approval queue</p></div><span class="badge">${esc(String(rows.length))} request(s)</span></div>${body}</div>`;
 }
 
 function renderAuditTab() {
@@ -183,7 +183,7 @@ function renderAuditTab() {
             .map((r) => `<tr>
               <td class="mono">${esc(String(r.record_id))}</td>
               <td class="mono">${esc(formatDate(r.timestamp))}</td>
-              <td class="mono" style="color:var(--heading)">${esc(r.tool)}</td>
+              <td class="u-text-heading mono">${esc(r.tool)}</td>
               <td>${pill(r.status)}${r.error_code ? `<div class="hint">${esc(r.error_code)}</div>` : ""}</td>
               <td class="num">${esc(formatMs(r.duration_ms))}</td>
               <td><code>${esc(String(r.arguments_preview || "{}").slice(0, 140))}</code></td>
@@ -191,7 +191,7 @@ function renderAuditTab() {
             </tr>`)
             .join("")}</tbody>
         </table></div>`;
-  return `<div class="panel"><div class="panel-head"><div><p class="kicker">GET /api/v1/tools/audit</p><p class="panel-title">Audit trail</p></div><span class="badge">${esc(String(rows.length))} record(s)</span></div>${body}</div>`;
+  return `<div class="panel"><div class="panel-head"><div><p class="panel-title">Audit trail</p></div><span class="badge">${esc(String(rows.length))} record(s)</span></div>${body}</div>`;
 }
 
 function render() {
@@ -203,9 +203,9 @@ function render() {
   else body = renderAuditTab();
   root.innerHTML = `
     ${renderStats()}
-    <div class="panel" style="padding:var(--s3) var(--s4)">
-      <div class="panel-head" style="margin-bottom:0;align-items:center">
-        <div><p class="kicker" style="margin:0">Agent laboratory</p></div>
+    <div class="u-compact-panel panel">
+      <div class="u-mb-0 u-align-center panel-head">
+        <div><p class="u-m-0 kicker">Agent laboratory</p></div>
         <div class="segmented" role="group" aria-label="Agent laboratory sections">${tabs.map(([k, l]) => `<button type="button" data-action="set-tab" data-tab="${k}" aria-pressed="${state.tab === k}">${esc(l)}</button>`).join("")}</div>
       </div>
     </div>
@@ -411,7 +411,7 @@ async function showAuditDetail(id) {
     const rec = await api(`/api/v1/tools/audit/${encodeURIComponent(id)}`, { query: { owner_id: ctxRef.owner() } });
     openModal({
       title: `Audit record #${rec.record_id}`,
-      kicker: "GET /api/v1/tools/audit/{record_id}",
+      kicker: "MIE Studio",
       submitLabel: "Close",
       cancelLabel: "Dismiss",
       bodyHTML: `<dl class="kv">
@@ -422,7 +422,7 @@ async function showAuditDetail(id) {
           <dt>Duration</dt><dd>${esc(formatMs(rec.duration_ms))}</dd>
           <dt>Output bytes</dt><dd>${esc(String(rec.output_bytes ?? "—"))}</dd>
           <dt>Approval ID</dt><dd class="mono">${esc(rec.approval_id || "—")}</dd>
-          <dt>Args digest</dt><dd class="mono" style="font-size:var(--fs-xs)">${esc(rec.arguments_digest || "—")}</dd>
+          <dt>Args digest</dt><dd class="u-text-xs mono">${esc(rec.arguments_digest || "—")}</dd>
           ${rec.error_code ? `<dt>Error</dt><dd>${esc(rec.error_code)}: ${esc(rec.error_message || "")}</dd>` : ""}
         </dl>
         <pre class="code-block" tabindex="0">${esc(rec.arguments_preview || "{}")}</pre>`,

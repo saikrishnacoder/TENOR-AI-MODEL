@@ -158,6 +158,28 @@ class ModelManager:
     def loaded_model(self) -> LoadedModel | None:
         return self._loaded
 
+    def reconcile_runtime(self) -> None:
+        """Clear stale resident states when starting a new inference runtime."""
+        with self._lock:
+            for row in self.registry.states_in((ModelState.READY.value,)):
+                model_id = row["model_id"]
+                if self._loaded and self._loaded.model_id == model_id:
+                    continue
+                entry = self.catalog.by_id(model_id)
+                if entry is None:
+                    continue
+                ok, detail = self._installation_ok(entry)
+                if not ok:
+                    self.registry.set_status(model_id, "missing")
+                    self.registry.set_install_error(model_id, detail)
+                    self.lifecycle.transition(model_id, ModelState.ERROR, detail=detail)
+                    continue
+                self.lifecycle.transition(
+                    model_id, ModelState.UNLOADING, detail="runtime restarted"
+                )
+                self.registry.set_status(model_id, "downloaded")
+                self.lifecycle.transition(model_id, ModelState.INSTALLED, detail="not loaded")
+
     def _entry(self, model_id: str) -> CatalogModel:
         entry = self.catalog.by_id(model_id)
         if entry is None:
