@@ -300,6 +300,25 @@ def test_cors_allows_only_configured_origins(tmp_path: Path) -> None:
     assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "POST" in allowed.headers["access-control-allow-methods"]
 
+    cancel_preflight = client.options(
+        "/api/v1/inference/stream/generation-1",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert cancel_preflight.status_code == 200
+    assert "DELETE" in cancel_preflight.headers["access-control-allow-methods"]
+
+    status_response = client.get(
+        "/api/v1/inference/status", headers={"Origin": "http://localhost:5173"}
+    )
+    assert (
+        status_response.headers["access-control-expose-headers"]
+        == "X-Request-ID, X-Generation-ID"
+    )
+
     denied = client.options(
         "/api/v1/generate",
         headers={"Origin": "http://evil.example", "Access-Control-Request-Method": "POST"},

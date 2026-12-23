@@ -1,7 +1,9 @@
 # Installing MIE
 
-MIE runs locally on Windows 10/11. Phase 2 needs only Python 3.12; no model
-weights, GPU toolkit or cloud account is required yet.
+MIE runs locally on Windows 10/11. The base install needs only Python 3.12; no
+model weights, GPU toolkit or cloud account is required. Real inference uses the
+llama.cpp runtime (`llama-cpp-python`), installed through the `cpu` or `nvidia`
+extra; without it the API reports the backend as unavailable instead of failing.
 
 ## Requirements
 
@@ -10,8 +12,9 @@ weights, GPU toolkit or cloud account is required yet.
 | Windows | 10 or 11 (x64) | Developed and tested on Windows 11 26200 |
 | Python | 3.12 | 3.12.14 is what the test suite runs on |
 | Disk | ~500 MB | Application, virtual environment and `%LOCALAPPDATA%\MIE` data |
-| RAM | 8 GB | Hardware facts are reported for any amount |
-| NVIDIA driver | optional | Used only to report GPU facts in Phase 2 |
+| RAM | 8 GB | Model loading is refused with `insufficient_memory` when weights plus KV-cache scratch do not fit |
+| NVIDIA driver | optional | Used to report GPU facts and VRAM; GPU offload additionally needs a CUDA-enabled llama.cpp build |
+| C++ toolchain | for first runtime install | Visual Studio Build Tools and CMake on Windows when no prebuilt wheel matches your Python version |
 
 ## Developer install (editable)
 
@@ -52,8 +55,8 @@ that are never pulled in implicitly:
 | Extra | Installs | Use when |
 |---|---|---|
 | *(base)* | fastapi, uvicorn, pydantic, pydantic-settings | API, hardware detection, registry |
-| `cpu` | `llama-cpp-python` (CPU wheels) | CPU-only inference (Phase 3) |
-| `nvidia` | `llama-cpp-python` (CUDA build) | NVIDIA GPU inference (Phase 3) |
+| `cpu` | `llama-cpp-python` (CPU) | CPU inference with GGUF models |
+| `nvidia` | `llama-cpp-python` (CUDA build) | NVIDIA GPU offload; compile with `CMAKE_ARGS="-DGGML_CUDA=on"` |
 | `transformers` | torch, transformers | Optional transformer backend (heavy) |
 | `dev` | pytest, httpx, ruff, build, pyinstaller | Development and packaging |
 
@@ -63,8 +66,10 @@ pip install -e ".[nvidia]"
 pip install -e ".[dev]"
 ```
 
-Phase 3 decides the exact CUDA wheel index for `nvidia`; the extra exists now
-so the install story is fixed before inference code lands.
+GPU inference requires a CUDA-enabled llama.cpp build and has not been verified
+on this project's test machines; CPU execution is the tested path. After the
+runtime installs, `mie doctor` and `/api/v1/runtime/status` report
+`backend_available` honestly.
 
 ## Configuration
 

@@ -1,7 +1,8 @@
 """Runtime configuration: device choice, context and sampling defaults.
 
-No model is loaded in Phase 2; this module decides *how* a future load would be
-configured and refuses settings the machine cannot satisfy.
+This module only describes how a load should be configured. Model lifecycle and
+the active backend are owned by the model manager and inference engine, which
+remain the single source of truth for what is actually loaded.
 """
 
 from __future__ import annotations

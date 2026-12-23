@@ -9,6 +9,7 @@ import pytest
 from mie import __version__
 from mie.cli import build_parser, main
 from mie.config.settings import reset_settings_cache
+from mie.inference.llamacpp import build_backend
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +42,10 @@ class TestCommands:
         payload = json.loads(out[out.index("{") :])
         assert payload["version"] == __version__
         assert payload["hardware"]["ram_total_gb"] > 0
-        assert payload["runtime"]["backend_available"] is False
+        backend, _ = build_backend()
+        available, _detail = backend.availability()
+        assert payload["runtime"]["backend"] == backend.name
+        assert payload["runtime"]["backend_available"] is available
         assert payload["database"]
 
     def test_doctor_human_output(self, capsys: pytest.CaptureFixture[str]) -> None:

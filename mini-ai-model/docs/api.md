@@ -31,8 +31,9 @@ bind to `0.0.0.0` unless you understand the exposure; there is no user login.
 - **Request body limit.** Bodies larger than `MIE_MAX_REQUEST_BYTES` are
   rejected with `413` before parsing.
 - **CORS off by default.** Only origins listed in `MIE_CORS_ORIGINS` (a JSON
-  array) receive CORS headers, and only `GET`/`POST` with
-  `Authorization`, `Content-Type` and `X-Request-ID` are allowed.
+  array) receive CORS headers. `GET`, `POST`, `PUT`, `PATCH` and `DELETE` are
+  allowed with `Authorization`, `Content-Type` and `X-Request-ID`; browser
+  clients can read the `X-Request-ID` and `X-Generation-ID` response headers.
 - **No administrative surface.** Routes cover health, hardware, model install
   status, load/unload of installed models, generation, memory, knowledge and
   task planning. There is no endpoint for arbitrary shell, filesystem browsing
@@ -78,11 +79,14 @@ keep the limit above your expected generation time.
 | GET | `/health` | Liveness and readiness, no token required |
 | GET | `/api/v1/health` | Same payload under the versioned prefix |
 | GET | `/api/v1/system/hardware` | Detected CPU, RAM, GPU and runtime capabilities |
+| GET | `/api/v1/runtime/status` | Backend name and availability, loaded model, lifecycle state, inference readiness, device, GPU offload |
 | GET | `/api/v1/models` | Installed and catalog models with lifecycle state |
-| POST | `/api/v1/models/load` | Load an already-installed model |
-| POST | `/api/v1/models/unload` | Release the loaded model |
-| POST | `/api/v1/generate` | Generate a full response |
-| POST | `/api/v1/generate/stream` | Generate as server-sent events |
+| POST | `/api/v1/models/{model_id}/load` | Load an already-installed model |
+| POST | `/api/v1/models/{model_id}/unload` | Release the loaded model |
+| GET | `/api/v1/inference/status` | Read backend availability and loaded-model status |
+| POST | `/api/v1/inference/complete` | Generate one response without streaming |
+| POST | `/api/v1/inference/stream` | Stream generated text as server-sent events |
+| DELETE | `/api/v1/inference/stream/{generation_id}` | Stop an active streamed generation |
 | POST | `/api/v1/memory` | Store a memory for an owner |
 | POST | `/api/v1/knowledge/query` | Retrieve passages and optionally answer from an owner's documents |
 | POST | `/api/v1/tasks/plan` | Queue a goal for planning with the loaded model |
@@ -123,7 +127,11 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/generate \
 ```
 
 Streaming returns `text/event-stream`; each token arrives as a `data:` line and
-the stream ends with `data: [DONE]`.
+the stream ends with `data: [DONE]`. The response includes an `X-Generation-ID`
+header. Send a `DELETE` request to `/api/v1/inference/stream/{generation_id}`
+to stop a stream at the next token boundary. This is supported for both the
+`/api/v1/inference/stream` route and the compatibility `/api/v1/generate/stream`
+route.
 
 ```bash
 curl -N -X POST http://127.0.0.1:8000/api/v1/generate/stream \

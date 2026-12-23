@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "python -m pip install -r requirements-vercel.txt",
+  "functions": {
+    "aiplatform/asgi.py": {
+      "excludeFiles": "{.venv/**,venv/**,data/**,tests/**,mini-ai-model/.venv/**,mini-ai-model/venv/**,mini-ai-model/tests/**,**/__pycache__/**,**/*.py[cod]}"
+    }
+  }
+}

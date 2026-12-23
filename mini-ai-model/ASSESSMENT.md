@@ -1,5 +1,10 @@
 # MIE — Repository and Hardware Audit (assessment for approval)
 
+> Historical baseline captured on 2026-12-13, before the current runtime,
+> inference engine and modular Studio were implemented. It is retained for
+> context and does not describe the current product state. See `PLAN.md` and the
+> current test suite for the verified state.
+
 Scope: assessment only. No model was downloaded, no inference component was implemented, and
 nothing was integrated with TENOR (grep for "tenor" across the repository returns no matches).
 

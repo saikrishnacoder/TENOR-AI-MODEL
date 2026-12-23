@@ -121,6 +121,23 @@ class TestContextAndChatRoutes:
         assert "Use markdown." in body["prompt"]
         assert body["prompt"].strip().endswith("### Assistant:")
 
+    def test_context_refreshes_the_loaded_model_tokenizer(self, client, monkeypatch):
+        session_id = make_session(client)
+        refreshed = []
+        monkeypatch.setattr(
+            client.app.state.conversations,
+            "refresh_token_counter",
+            lambda: refreshed.append(True),
+        )
+
+        response = client.post(
+            f"/api/v1/conversations/sessions/{session_id}/context",
+            json={"owner_id": OWNER_A, "prompt": "use the actual tokenizer"},
+        )
+
+        assert response.status_code == 200
+        assert refreshed == [True]
+
     def test_chat_without_backend_is_409(self, client):
         session_id = make_session(client)
         response = client.post(

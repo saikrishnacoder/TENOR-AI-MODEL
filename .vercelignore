@@ -1,0 +1,25 @@
+# Local environments and developer tooling
+.venv/
+venv/
+mini-ai-model/.venv/
+mini-ai-model/venv/
+.pytest_cache/
+mini-ai-model/.pytest_cache/
+
+# Local databases, model weights, datasets, checkpoints, and user uploads
+data/
+mini-ai-model/data/
+
+# Local secrets are configured as Vercel environment variables.
+.env
+.env.*
+
+# Test and editor-only files
+tests/
+mini-ai-model/tests/
+.mlai/
+**/__pycache__/
+**/*.py[cod]
+
+# Vercel's Django builder runs collectstatic and publishes the generated files
+# through the CDN. Keep this output available during the build.

@@ -163,6 +163,13 @@ CUDA path only. Not tested: Windows 10, <16 GB RAM, AMD/Intel GPUs, multi-GPU, L
 
 ## 11. Phase plan after approval (no phase starts automatically)
 
+Status note (updated after implementation): packaging, the llama.cpp (GGUF)
+model manager with SHA-256 verification, CPU inference with generation and SSE
+streaming, memory, RAG, tools, training and evaluation are built in `src/mie`.
+Multi-step agent orchestration, CUDA execution and the Windows desktop
+installer are not complete. The phase list below is the original plan text,
+kept for history; consult `README.md` for what is actually in place.
+
 - **Phase 2 — Packaging foundation:** restructure to `src/mie`, pyproject + extras, CLI, SDK skeleton,
   security hardening, registry v2, wheel-install proof in a fresh venv. No inference claimed.
 - **Phase 3 — CPU inference and model distribution:** llama.cpp CPU backend, catalog, download +

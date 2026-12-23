@@ -28,8 +28,11 @@ pytestmark = pytest.mark.integration
 
 
 def _real_engine() -> tuple[InferenceEngine, ModelManager, str, Settings]:
+    if os.environ.get("MIE_RUN_INTEGRATION") != "1":
+        pytest.skip("set MIE_RUN_INTEGRATION=1 to run real-model integration tests")
     backend, reason = build_backend()
-    assert reason is None, f"llama.cpp runtime unavailable: {reason}"
+    if reason is not None:
+        pytest.skip(f"llama.cpp runtime unavailable: {reason}")
     settings = Settings()
     manager = ModelManager(settings)
     engine = InferenceEngine(settings, manager, backend)
@@ -43,10 +46,11 @@ def _real_engine() -> tuple[InferenceEngine, ModelManager, str, Settings]:
     installed = [
         model for model in manager.list_models().models if model.state == ModelState.INSTALLED
     ]
-    assert installed, (
-        f"no installed model under {settings.model_directory}; download one through "
-        "POST /api/v1/models/{model_id}/download first"
-    )
+    if not installed:
+        pytest.skip(
+            f"no installed model under {settings.model_directory}; download one through "
+            "POST /api/v1/models/{model_id}/download first"
+        )
     return engine, manager, installed[0].model_id, settings
 
 

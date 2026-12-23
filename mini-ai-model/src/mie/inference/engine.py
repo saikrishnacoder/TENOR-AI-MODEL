@@ -19,6 +19,7 @@ from pathlib import Path
 from mie.config.settings import Settings
 from mie.core.exceptions import (
     BackendOutOfMemoryError,
+    BackendUnavailableError,
     InferenceError,
     InsufficientMemoryError,
     ModelBusyError,
@@ -78,7 +79,10 @@ class InferenceEngine(ModelLoader):
         self.backend = backend
         self._hardware_provider = hardware_provider or (lambda: detect_hardware(settings))
         self._stats_history: deque[TokenStats] = deque(maxlen=STATS_HISTORY)
-        self._lock = threading.RLock()
+        # A semaphore can be released by a different worker thread. Starlette
+        # may resume a synchronous streaming iterator on different pool
+        # threads between tokens, so a thread-owned lock cannot span yields.
+        self._runtime_gate = threading.Semaphore(1)
 
     # ---- memory ----------------------------------------------------------
     def memory_budget(self) -> MemoryBudget:
@@ -136,8 +140,17 @@ class InferenceEngine(ModelLoader):
         """Pick cuda when explicitly asked or when the machine can offload, else cpu."""
         if requested == "cpu":
             return "cpu"
+        gpu_supported = self.backend.supports_gpu_offload()
         if requested == "cuda":
+            if not gpu_supported:
+                raise BackendUnavailableError(
+                    f"{self.backend.name} was not built with GPU offload support",
+                    backend=self.backend.name,
+                    requested_device="cuda",
+                )
             return "cuda"
+        if not gpu_supported:
+            return "cpu"
         budget = self.memory_budget()
         if not budget.total_vram_mb:
             return "cpu"
@@ -157,7 +170,7 @@ class InferenceEngine(ModelLoader):
         device = self.choose_device(entry, config.device)
         self._check_memory(entry, config, device)
 
-        with self._lock:
+        with self._runtime_gate:
             if self.backend.is_loaded() and self.backend.loaded_model() != model_id:
                 raise ModelBusyError(
                     f"unload {self.backend.loaded_model()!r} first",
@@ -179,7 +192,7 @@ class InferenceEngine(ModelLoader):
         return loader_name
 
     def unload(self, model_id: str) -> None:
-        with self._lock:
+        with self._runtime_gate:
             self.backend.unload()
         logger.info("Inference runtime released %s", model_id)
 
@@ -202,21 +215,24 @@ class InferenceEngine(ModelLoader):
         model_id: str | None = None,
         cancel: threading.Event | None = None,
     ) -> GenerationResult:
-        current = self._ready_model()
-        if model_id and model_id != current:
-            raise ModelBusyError(
-                f"{model_id!r} is not the loaded model",
-                model_id=model_id,
-                loaded=current,
-            )
-        try:
-            result = self.backend.generate(
-                prompt, self._options(options), system_prompt=system_prompt, cancel=cancel
-            )
-        except BackendOutOfMemoryError:
-            raise
-        except Exception as exc:
-            raise self._runtime_failure(exc, current) from exc
+        # llama.cpp owns mutable native state and is not safe to call while a
+        # second request or load/unload operation uses the same model object.
+        with self._runtime_gate:
+            current = self._ready_model()
+            if model_id and model_id != current:
+                raise ModelBusyError(
+                    f"{model_id!r} is not the loaded model",
+                    model_id=model_id,
+                    loaded=current,
+                )
+            try:
+                result = self.backend.generate(
+                    prompt, self._options(options), system_prompt=system_prompt, cancel=cancel
+                )
+            except BackendOutOfMemoryError:
+                raise
+            except Exception as exc:
+                raise self._runtime_failure(exc, current) from exc
         self._record(result.stats)
         return result
 
@@ -229,17 +245,21 @@ class InferenceEngine(ModelLoader):
         model_id: str | None = None,
         cancel: threading.Event | None = None,
     ) -> Iterator[StreamChunk]:
-        current = self._ready_model()
-        if model_id and model_id != current:
-            raise ModelBusyError(
-                f"{model_id!r} is not the loaded model",
-                model_id=model_id,
-                loaded=current,
-            )
-        for chunk in self._stream_safe(prompt, options, current, system_prompt, cancel):
-            if chunk.done and chunk.stats is not None:
-                self._record(chunk.stats)
-            yield chunk
+        # Hold the runtime gate for the full iterator lifetime so the native
+        # context cannot be unloaded or used concurrently. A semaphore is
+        # intentional here because the web worker may change between yields.
+        with self._runtime_gate:
+            current = self._ready_model()
+            if model_id and model_id != current:
+                raise ModelBusyError(
+                    f"{model_id!r} is not the loaded model",
+                    model_id=model_id,
+                    loaded=current,
+                )
+            for chunk in self._stream_safe(prompt, options, current, system_prompt, cancel):
+                if chunk.done and chunk.stats is not None:
+                    self._record(chunk.stats)
+                yield chunk
 
     def _stream_safe(self, prompt, options, current, system_prompt, cancel):
         try:

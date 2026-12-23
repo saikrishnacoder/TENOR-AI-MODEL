@@ -117,7 +117,7 @@ class TestFrontendAccessibility:
 
     def test_landmarks_and_headings(self, html: str) -> None:
         assert "<main" in html
-        assert '<nav aria-label="Primary">' in html
+        assert 'aria-label="Primary"' in html
         assert html.count("<h1") == 1
 
     def test_sections_are_labelled(self, html: str) -> None:
@@ -130,9 +130,26 @@ class TestFrontendAccessibility:
         assert 'role="status"' in html
         assert 'role="img"' in html
 
-    def test_playground_is_marked_unimplemented(self, html: str) -> None:
-        assert "Not yet implemented" in html
-        assert "Phase 2" in html or "Phase 3" in html
+    def test_modular_playground_assets_are_served(self, html: str, client: TestClient) -> None:
+        assert 'data-view="playground"' in html
+        assert 'id="playground-root"' in html
+        assert '<script type="module" src="./js/main.js"></script>' in html
+
+        for path in (
+            "/js/main.js",
+            "/js/api.js",
+            "/js/views/playground.js",
+            "/js/views/models.js",
+            "/css/main.css",
+            "/assets/favicon.svg",
+        ):
+            response = client.get(path)
+            assert response.status_code == 200, path
+            assert response.content
+
+        playground = client.get("/js/views/playground.js").text
+        assert "/api/v1/conversations/sessions" in playground
+        assert "/api/v1/inference/stream" in playground
 
     def test_no_hardcoded_hardware_values(self, html: str) -> None:
         for fake in ("NVIDIA GeForce", "RTX", "6141"):

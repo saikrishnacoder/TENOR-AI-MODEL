@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -126,6 +127,7 @@ def test_stream_emits_tokens_then_done(tmp_path: Path) -> None:
     with client.stream("POST", "/api/v1/inference/stream", json={"prompt": "go"}) as response:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
+        assert response.headers.get("x-generation-id")
         lines = [line for line in response.iter_lines() if line]
 
     payloads = [line[len("data: ") :] for line in lines if line.startswith("data: ")]
@@ -150,3 +152,24 @@ def test_stream_reports_backend_failure_as_an_error_event(tmp_path: Path) -> Non
     body = json.loads(error[len("data: ") :])
     assert body["error"]["code"] == "inference_error"
     assert "segfault" in body["error"]["message"]
+
+
+def test_cancel_active_stream_sets_its_cancellation_event(tmp_path: Path) -> None:
+    client, _backend, _manager = _client(tmp_path)
+    generation_id = "generation-test"
+    cancellation = threading.Event()
+    client.app.state.inference_cancellations[generation_id] = cancellation
+
+    response = client.delete(f"/api/v1/inference/stream/{generation_id}")
+
+    assert response.status_code == 202
+    assert response.json() == {"generation_id": generation_id, "cancelled": True}
+    assert cancellation.is_set()
+
+
+def test_cancel_unknown_stream_returns_404(tmp_path: Path) -> None:
+    client, _backend, _manager = _client(tmp_path)
+
+    response = client.delete("/api/v1/inference/stream/no-such-generation")
+
+    assert response.status_code == 404

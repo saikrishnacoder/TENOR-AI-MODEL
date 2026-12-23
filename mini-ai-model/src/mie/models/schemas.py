@@ -158,6 +158,11 @@ class ErrorResponse(BaseModel):
     error: ErrorBody
 
 
+LifecycleState = Literal[
+    "not_installed", "downloading", "installed", "loading", "ready", "unloading", "error"
+]
+
+
 class RuntimeStatusResponse(BaseModel):
     device: Literal["cpu", "cuda"]
     device_reason: str
@@ -170,12 +175,16 @@ class RuntimeStatusResponse(BaseModel):
     context_length: int = Field(gt=0)
     gpu_available: bool
     vram_total_mb: int | None = None
+    inference_ready: bool = False
+    model_state: LifecycleState | None = None
+    runtime_error: str | None = None
+    supports_gpu_offload: bool = False
+    gpu_offload: bool | None = None
+    cpu_available: bool = True
+    cuda_available: bool = False
 
 
 # ---- model manager ------------------------------------------------------
-LifecycleState = Literal[
-    "not_installed", "downloading", "installed", "loading", "ready", "unloading", "error"
-]
 
 
 class ModelFileResponse(BaseModel):

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import threading
+from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from mie.inference.types import GenerationRequest, GenerationResponse, InferenceStatus
@@ -44,6 +45,11 @@ def complete(body: GenerationRequest, request: Request) -> GenerationResponse:
 def stream(body: GenerationRequest, request: Request) -> StreamingResponse:
     engine = _engine(request)
     cancel = threading.Event()
+    generation_id = uuid4().hex
+    registry = request.app.state.inference_cancellations
+    registry_lock = request.app.state.inference_cancellations_lock
+    with registry_lock:
+        registry[generation_id] = cancel
 
     def generate() -> dict[str, str]:
         try:
@@ -64,9 +70,29 @@ def stream(body: GenerationRequest, request: Request) -> StreamingResponse:
             message = exc.message if isinstance(exc, MieError) else str(exc)
             error = {"error": {"code": code, "message": message}}
             yield f"event: error\ndata: {json.dumps(error)}\n\n"
+        finally:
+            cancel.set()
+            with registry_lock:
+                registry.pop(generation_id, None)
 
     return StreamingResponse(
         generate(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Generation-ID": generation_id,
+        },
     )
+
+
+@router.delete("/stream/{generation_id}", status_code=status.HTTP_202_ACCEPTED)
+def cancel_stream(generation_id: str, request: Request) -> dict[str, str | bool]:
+    registry = request.app.state.inference_cancellations
+    registry_lock = request.app.state.inference_cancellations_lock
+    with registry_lock:
+        cancel = registry.get(generation_id)
+    if cancel is None:
+        raise HTTPException(status_code=404, detail="generation is no longer active")
+    cancel.set()
+    return {"generation_id": generation_id, "cancelled": True}

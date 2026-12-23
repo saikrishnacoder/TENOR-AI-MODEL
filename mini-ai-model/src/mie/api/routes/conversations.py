@@ -149,7 +149,9 @@ def add_message(session_id: str, body: TurnRequest, request: Request):
 
 @router.post("/sessions/{session_id}/context")
 def build_context(session_id: str, body: ContextRequest, request: Request):
-    window = _manager(request).build_context(session_id, body.owner_id, prompt=body.prompt)
+    manager = _manager(request)
+    manager.refresh_token_counter()
+    window = manager.build_context(session_id, body.owner_id, prompt=body.prompt)
     return window.model_dump(mode="json")
 
 

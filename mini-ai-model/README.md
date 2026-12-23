@@ -1,35 +1,38 @@
-# Mini Intelligence Engine (MIE) — Phase 2
+# Mini Intelligence Engine (MIE)
 
-Local, open-source AI platform foundation for a single developer workstation.
-Phase 2 turns the Phase 1 prototype into an installable Python package with a
-clean module layout, typed configuration, structured logging, hardware
-detection, a SQLite model registry and the **Mini AI Studio** dashboard, all
-served by a local FastAPI service.
-
-Phase 2 does **not** load models or run inference. The AI Playground is
-intentionally disabled and says so.
+Local, open-source AI engine for a single developer workstation. MIE runs
+open-weight GGUF models on your own machine through
+[llama.cpp](https://github.com/ggerganov/llama.cpp) (`llama-cpp-python`), with a
+local FastAPI service, a SQLite model registry, a Python SDK and the Mini AI
+Studio dashboard. Inference runs locally; model downloads use the catalog's
+configured sources. Generation failures are returned as typed errors.
 
 ## What is in place
 
 | Layer | Delivered |
 |---|---|
 | Package | `src/mie` layout, `pyproject.toml`, `pip install -e ".[dev]"`, `mie` CLI |
-| API | FastAPI app factory: `/api/v1/system/health`, `/hardware`, `/models`, `/catalog`, `/resources`, `/api/v1/runtime/status`, `/docs` |
+| Inference | llama.cpp backend for GGUF models: load/unload, text generation, SSE streaming, typed OOM and availability errors |
+| Models | Bundled catalog with SHA-256 integrity verification, downloads, lifecycle (`installed → loading → ready → error`), one loaded model at a time |
+| API | FastAPI under `/api/v1`: system health/hardware/resources, model catalog, download/load/unload, inference complete/stream, runtime status, knowledge, memory, tools, tasks, training, evaluation |
+| SDK | `from mie import MIEEngine` — `load_model`, `generate`, `stream`, memory, knowledge and more |
+| Runtime status | `/api/v1/runtime/status` reports the real backend, its availability, the loaded model, inference readiness and lifecycle state |
 | Detection | OS, Python, Git, CPU, RAM, disk, NVIDIA GPU/VRAM/driver/CUDA, PyTorch presence |
-| Runtime | Device choice (CPU/CUDA), threads, context, memory estimate, warnings |
-| Storage | SQLite registry (`data/mie.db`): catalog table, installations, local-file scan |
-| Models | Bundled catalog with licence and minimum-VRAM metadata; no weights shipped |
+| Storage | SQLite registry (`data/mie.db`): catalog, installations, lifecycle states, per-model config |
 | Config | Typed `pydantic-settings`: defaults → `mie.toml` → `.env` → `MIE_*` env vars |
 | Logging | Structured console/JSON logging, configurable via `MIE_LOG_*` |
-| Frontend | Dark charcoal / green-cyan studio dashboard with sidebar, system status, hardware, models, API status, disabled Playground placeholder |
-| Tests | 126 pytest tests over config, hardware probes, registry, runtime, API, security, schemas, CLI and studio page |
+| Studio | Modular local client: dashboard, streaming and session chat, model manager, memory, knowledge, tools, task planning, evaluation, training and settings |
+| Tests | 519+ pytest checks covering config, hardware, registry, runtime, API, security, inference, SDK and Studio assets; real-model integration tests are gated behind `MIE_RUN_INTEGRATION=1` |
 
 ## Requirements
 
-- Windows 10/11 (developed on Windows 11)
+- Windows 10/11 (developed on Windows 11); other desktop platforms work where
+  `llama-cpp-python` installs
 - Python 3.12
-- Git (optional, detected and reported if present)
-- NVIDIA driver, for GPU facts. Without it the API reports `gpu.available = false` with a reason.
+- A C++ toolchain (Visual Studio Build Tools and CMake on Windows) when a
+  prebuilt wheel is not available for your Python version
+- NVIDIA driver for GPU facts. Without it the API reports `gpu.available = false`
+  with a reason.
 
 ## Setup (Windows PowerShell)
 
@@ -65,19 +68,23 @@ Tests:
 python -m pytest
 ```
 
-Detailed guides: [installation](docs/installation.md) and
-[development](docs/development.md).
+Detailed guides: [installation](docs/installation.md),
+[inference](docs/inference.md) and [development](docs/development.md).
 
-## Endpoints
+## Endpoints (selected)
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/system/health` | Liveness plus component checks (database, model directory, catalog) |
 | GET | `/api/v1/system/hardware` | Real hardware facts (`?refresh=true` bypasses the cache) |
-| GET | `/api/v1/system/models` | Model files present in the local model directory |
-| GET | `/api/v1/system/catalog` | Bundled catalog with installed flags and recommendations |
 | GET | `/api/v1/system/resources` | Process and machine resource snapshot |
-| GET | `/api/v1/runtime/status` | Device/backend choice, memory estimate, warnings |
+| GET | `/api/v1/models` | Catalog with lifecycle state and installed flags |
+| POST | `/api/v1/models/{id}/download` | Download and verify model weights (SHA-256) |
+| POST | `/api/v1/models/{id}/load` | Load an installed model into the runtime |
+| POST | `/api/v1/models/{id}/unload` | Release the loaded model |
+| POST | `/api/v1/inference/complete` | Text generation |
+| POST | `/api/v1/inference/stream` | Server-Sent Events token streaming |
+| GET | `/api/v1/runtime/status` | Backend, availability, loaded model, readiness |
 | GET | `/docs`, `/openapi.json` | OpenAPI documentation |
 | GET | `/` | Mini AI Studio |
 
@@ -99,16 +106,17 @@ tests/
 docs/
 ```
 
-## Phase 2 limitations
+## Current limitations
 
-- No inference backend is selected or shipped; `mie.runtime` reports
-  `backend = "none"` and the Playground is disabled.
-- Catalog SHA-256 hashes are not filled in yet; they are set when model
-  download lands (Phase 3).
-- CPU/NVIDIA dependency extras are declared but their wheel indexes are decided
-  in Phase 3.
-- The desktop installer (PyInstaller/Inno Setup) and clean-machine testing are
-  later phases.
+- GPU inference requires a CUDA-enabled llama.cpp build; the CUDA extra must be
+  compiled locally and CUDA support has not been verified on this project's
+  test machines. CPU execution is the tested path.
+- There is no Windows desktop installer yet (PyInstaller is a dev extra only).
+- Agent orchestration beyond single-step task planning is not implemented.
+- Model weights are never bundled; they are downloaded from the catalog and
+  verified against SHA-256 digests.
+- Performance figures are not published; measure your own hardware with the
+  token statistics returned by the API.
 
 ## Licence
 

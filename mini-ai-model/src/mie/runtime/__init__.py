@@ -1,4 +1,4 @@
-"""Runtime configuration and status (model loading arrives in Phase 3)."""
+"""Runtime configuration and truthful status reporting."""
 
 from mie.runtime.config import RuntimeConfig
 from mie.runtime.status import runtime_status

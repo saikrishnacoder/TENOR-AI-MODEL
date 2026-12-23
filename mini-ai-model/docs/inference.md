@@ -110,12 +110,12 @@ event: error
 data: {"error": {"code": "model_out_of_memory", "message": "..."}}
 ```
 
-Cancellation is checked between streamed tokens: closing the client connection
-stops generation at the next token boundary. A non-streaming `complete` call
-cannot be interrupted once the runtime starts; pass an already-cancelled event
-to have it refused before generation begins. This is the "where supported"
-limit: llama.cpp's Python binding has no per-token interrupt for a blocking
-call.
+The response includes an `X-Generation-ID` header. To stop generation from the
+Studio or another client, call
+`DELETE /api/v1/inference/stream/{generation_id}` while the stream is active.
+The backend stops at the next token boundary and emits a final chunk with
+`finish_reason: "cancelled"`. Closing the stream also signals cancellation.
+A non-streaming `complete` request cannot be interrupted once the runtime starts.
 
 ## Limits worth knowing
 

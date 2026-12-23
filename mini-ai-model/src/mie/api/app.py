@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import logging
 import re
+import threading
 import time
 from contextlib import asynccontextmanager
 from html import escape as html_escape
@@ -106,8 +107,10 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     engine = InferenceEngine(settings, manager, backend)
     if backend_reason:
         logger.warning("Inference backend unavailable: %s", backend_reason)
-    if backend_reason is None:
-        manager.loader = engine
+    # Keep the engine attached even when the optional runtime is missing. A
+    # load request must fail honestly instead of marking verified files as a
+    # loaded, inference-ready model.
+    manager.loader = engine
     sessions = SessionManager(
         store=SQLiteSessionStore(settings.session_database_path), settings=settings
     )
@@ -162,6 +165,8 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     app.state.catalog = catalog
     app.state.manager = manager
     app.state.engine = engine
+    app.state.inference_cancellations = {}
+    app.state.inference_cancellations_lock = threading.Lock()
     app.state.sessions = sessions
     app.state.conversations = conversations
     app.state.memory = memory
@@ -282,9 +287,9 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origins,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-            expose_headers=["X-Request-ID"],
+            expose_headers=["X-Request-ID", "X-Generation-ID"],
             allow_credentials=False,
         )
 

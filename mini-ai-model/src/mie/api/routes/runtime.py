@@ -1,4 +1,4 @@
-"""Runtime routes: what would run and on which device (no loading in Phase 2)."""
+"""Runtime routes: active backend, device, loaded model and readiness."""
 
 from __future__ import annotations
 
@@ -16,5 +16,9 @@ router = APIRouter(prefix="/api/v1/runtime", tags=["runtime"])
     summary="Selected device, backend availability and load state",
 )
 def status(request: Request) -> RuntimeStatusResponse:
-    payload = runtime_status(request.app.state.settings)
+    payload = runtime_status(
+        request.app.state.settings,
+        engine=request.app.state.engine,
+        manager=request.app.state.manager,
+    )
     return RuntimeStatusResponse.model_validate(payload)

@@ -76,6 +76,8 @@ downloadable until a verified file source is added.
 | GET/PUT | `/api/v1/models/{id}/config` | Per-model runtime config |
 | DELETE | `/api/v1/models/{id}` | Remove files and bookkeeping |
 
-Loading verifies and reserves the model (`state: ready`). Actual weights are
-resident only when the inference backend (next phase) attaches its loader;
-`weights_in_memory` stays `false` until then.
+Loading verifies the model, attaches the inference engine's loader and moves it
+to `ready`; the loaded model id and readiness are reported by
+`GET /api/v1/runtime/status` (`loaded_model`, `inference_ready`,
+`model_state`, `gpu_offload`). Unloading releases the weights and returns the
+model to `installed`.

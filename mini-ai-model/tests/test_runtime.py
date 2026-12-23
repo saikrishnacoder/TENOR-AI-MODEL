@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from mie.inference.llamacpp import build_backend
 from mie.models.schemas import (
     CpuInfo,
     DiskInfo,
@@ -107,10 +108,14 @@ class TestWarnings:
 
 class TestRuntimeStatus:
     def test_status_reports_truthful_phase2_state(self, settings) -> None:
+        backend, _ = build_backend()
+        available, _detail = backend.availability()
         payload = runtime_status(settings)
         assert payload["loaded_model"] is None
-        assert payload["backend"] == "none"
-        assert payload["backend_available"] is False
+        assert payload["backend"] == backend.name
+        assert payload["backend_available"] is available
+        assert payload["inference_ready"] is False
+        assert payload["model_state"] is None
         assert payload["device"] in ("cpu", "cuda")
         assert payload["device_reason"]
         assert payload["threads"] >= 1

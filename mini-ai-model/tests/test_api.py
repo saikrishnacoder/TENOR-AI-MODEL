@@ -116,9 +116,13 @@ class TestResourcesAndRuntime:
         assert body["logical_cores"] >= 1
 
     def test_runtime_status_reports_no_model(self, client: TestClient) -> None:
+        expected = client.app.state.engine.status()
         body = client.get("/api/v1/runtime/status").json()
         assert body["loaded_model"] is None
-        assert body["backend_available"] is False
+        assert body["backend"] == expected.backend
+        assert body["backend_available"] is expected.backend_available
+        assert body["inference_ready"] is False
+        assert body["model_state"] is None
         assert body["device"] in ("cpu", "cuda")
         assert body["device_reason"]
 
@@ -153,11 +157,15 @@ class TestStudio:
         assert client.get("/assets/favicon.svg").status_code == 200
 
     def test_js_targets_the_real_api(self, client: TestClient) -> None:
-        js = client.get("/js/main.js").text
-        assert 'const API_BASE = "/api/v1/system";' in js
-        assert 'const MODELS_API = "/api/v1/models";' in js
-        for endpoint in ("/health", "/hardware"):
-            assert f'apiFetch("{endpoint}")' in js
-        assert 'apiFetch("", { base: MODELS_API })' in js
-        assert 'apiFetch("/storage", { base: MODELS_API })' in js
-        assert 'name="mie-token"' in js
+        main_js = client.get("/js/main.js").text
+        api_js = client.get("/js/api.js").text
+        store_js = client.get("/js/store.js").text
+        models_js = client.get("/js/views/models.js").text
+
+        assert 'import { api, getLastRequestId } from "./api.js";' in main_js
+        assert 'health: api("/health")' in main_js
+        assert 'runtime: api("/api/v1/runtime/status"' in main_js
+        assert 'hardware: api("/api/v1/system/hardware")' in main_js
+        assert 'api("/api/v1/models")' in models_js
+        assert "fetch(apiUrl(path, query)" in api_js
+        assert 'meta[name="mie-token"]' in store_js

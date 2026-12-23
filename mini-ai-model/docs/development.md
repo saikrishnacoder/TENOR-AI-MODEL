@@ -10,12 +10,13 @@ src/mie/
   core/              structured logging, exceptions hierarchy, monitoring
   hardware/          CPU/RAM/disk/system probes, nvidia-smi parsing, cache
   models/            schemas, SQLite registry, bundled catalog + licences
-  inference/         backend protocol + registry (no backend in Phase 2)
-  runtime/           runtime configuration and status reporting
+  inference/         llama.cpp backend, engine, types (real GGUF inference)
+  runtime/           runtime configuration and truthful status reporting
   api/               FastAPI app factory, security middleware, routes
   utils/             path and time helpers
   resources/         packaged defaults (logging.json) and the model catalog
-  studio/            Mini AI Studio (HTML/CSS/JS) served at /
+  studio/            Packaged modular Mini AI Studio (HTML/CSS/JS) served at /
+    js/views/        dashboard, playground, models, memory, knowledge, tools, tasks, evaluation, training, settings
 tests/               pytest suite, one module per package
 docs/                installation and development guides
 ```
@@ -75,8 +76,8 @@ mie serve --reload
 `src/mie/__init__.py` holds `__version__`; `pyproject.toml` reads it via
 `[tool.hatch.version]`. Bump it there only.
 
-## Packaging (later phases)
+## Packaging
 
-`pyinstaller` and `build` are in the `dev` extra. The desktop edition,
-installer and tested clean-machine install belong to the distribution phase;
-Phase 2 only keeps the Python package buildable.
+`pyinstaller` and `build` are in the `dev` extra. The Python package builds
+with `python -m build`; there is no PyInstaller spec, desktop installer or
+tested clean-machine install yet.

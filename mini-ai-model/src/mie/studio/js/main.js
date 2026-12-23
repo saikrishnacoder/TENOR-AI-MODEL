@@ -1,422 +1,336 @@
-/* Mini AI Studio — live data from the MIE FastAPI backend. */
-"use strict";
+import { api, getLastRequestId } from "./api.js";
+import { getConfig, getOwner, apiBaseLabel, getApiBase } from "./store.js";
+import { esc, formatNumber, toast } from "./ui.js";
 
-const API_BASE = "/api/v1/system";
-const MODELS_API = "/api/v1/models";
-const refreshBtn = document.getElementById("refresh-btn");
+import * as dashboard from "./views/dashboard.js";
+import * as playground from "./views/playground.js";
+import * as models from "./views/models.js";
+import * as memory from "./views/memory.js";
+import * as knowledge from "./views/knowledge.js";
+import * as agents from "./views/agents.js";
+import * as tasks from "./views/tasks.js";
+import * as evaluation from "./views/evaluation.js";
+import * as training from "./views/training.js";
+import * as settings from "./views/settings.js";
 
-/* The server injects a local bearer token when token auth is enabled. */
-function apiUrl(path, base = API_BASE) {
-  return `${base}${path}`;
+const ROUTES = {
+  dashboard: { index: "01", title: "Dashboard", module: dashboard },
+  playground: { index: "02", title: "AI Playground", module: playground },
+  models: { index: "03", title: "Model Manager", module: models },
+  memory: { index: "04", title: "Conversation Memory", module: memory },
+  knowledge: { index: "05", title: "Knowledge Base", module: knowledge },
+  agents: { index: "06", title: "Agent Laboratory", module: agents },
+  tasks: { index: "07", title: "Task Planner", module: tasks },
+  evaluation: { index: "08", title: "Evaluation Lab", module: evaluation },
+  training: { index: "09", title: "Training Lab", module: training },
+  settings: { index: "10", title: "System Settings", module: settings },
+};
+const DEFAULT_ROUTE = "dashboard";
+
+const globalState = {
+  health: null,
+  runtime: null,
+  models: null,
+  inference: null,
+  hardware: null,
+  errors: {},
+  loadedAt: null,
+  loading: false,
+};
+
+const initialized = new Set();
+let currentRoute = "";
+let loadingGlobal = null;
+let currentRefresh = async () => {};
+
+const ctx = {
+  global: globalState,
+  owner: () => getOwner(),
+  config: () => getConfig(),
+  refreshGlobal: (...args) => refreshGlobal(...args),
+  navigate: (hash) => {
+    window.location.hash = hash.startsWith("#") ? hash : `#/${hash}`;
+  },
+  toast,
+};
+
+function setReadout(name, { value, sub, state = "", pulse = false }) {
+  const root = document.querySelector(`[data-strip="${name}"]`);
+  if (!root) return;
+  const valueEl = root.querySelector(`[data-strip-value="${name}"]`);
+  const subEl = root.querySelector(`[data-strip-sub="${name}"]`);
+  root.classList.remove("is-ok", "is-warn", "is-error");
+  if (state) root.classList.add(`is-${state}`);
+  const led = valueEl.querySelector(".led");
+  if (led) led.className = `led ${state ? `is-${state}` : ""} ${pulse ? "is-pulse" : ""}`.trim();
+  const textNode = valueEl.querySelector("[data-text]");
+  if (textNode) textNode.textContent = value;
+  else valueEl.textContent = value;
+  if (subEl) subEl.textContent = sub;
 }
 
-function apiFetch(path, { base = API_BASE, method = "GET" } = {}) {
-  const token = document.querySelector('meta[name="mie-token"]')?.content;
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  return fetch(apiUrl(path, base), { headers, method });
-}
-
-function setText(field, value) {
-  document.querySelectorAll(`[data-field="${field}"]`).forEach((el) => {
-    el.textContent = value;
-  });
-}
-
-function formatBytes(bytes) {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  return `${(bytes / 1024 ** i).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
-
-function setMeter(id, percent) {
-  const el = document.getElementById(id);
-  if (el) el.style.width = `${Math.max(0, Math.min(100, percent))}%`;
-}
-
-function setApiStatus(state, text) {
-  const dot = document.getElementById("api-dot");
-  dot.classList.remove("ok", "down");
-  if (state === "ok") dot.classList.add("ok");
-  if (state === "down") dot.classList.add("down");
-  document.getElementById("api-status-text").textContent = text;
-}
-
-function showError(id, message) {
-  const el = document.getElementById(id);
-  el.textContent = message;
-  el.hidden = false;
-}
-
-function clearError(id) {
-  const el = document.getElementById(id);
-  el.hidden = true;
-  el.textContent = "";
-}
-
-function formatUptime(seconds) {
-  if (seconds < 90) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
-
-/* ---------- Health ---------- */
-async function loadHealth() {
-  try {
-    const res = await apiFetch("/health");
-    if (!res.ok) throw new Error(`health returned HTTP ${res.status}`);
-    const data = await res.json();
-
-    setText("overall", data.status.toUpperCase());
-    setText("environment", data.environment);
-    setText("version", data.version);
-    setText("uptime", formatUptime(data.uptime_seconds));
-    document.getElementById("app-sub").textContent = `${data.app_name} · ${data.environment}`;
-
-    const list = document.getElementById("health-checks");
-    list.innerHTML = "";
-    for (const [name, check] of Object.entries(data.checks)) {
-      const li = document.createElement("li");
-      const tag = document.createElement("span");
-      tag.className = `check-tag ${check.status}`;
-      tag.textContent = check.status.toUpperCase();
-      const text = document.createElement("span");
-      text.textContent = `${name} — ${check.detail}`;
-      li.append(tag, text);
-      list.appendChild(li);
-    }
-    clearError("status-error");
-    setApiStatus("ok", "API connected");
-  } catch (err) {
-    setApiStatus("down", "API offline");
-    showError("status-error", `Could not reach the backend: ${err.message}`);
-  }
-}
-
-/* ---------- Hardware ---------- */
-function renderHardware(data) {
-  setText("cpu", data.cpu.model ?? "Not reported");
-  setText("cores", `${data.cpu.logical_cores}${data.cpu.physical_cores ? ` (${data.cpu.physical_cores} physical)` : ""}`);
-  setText("ram", `${data.memory.total_gb} GB`);
-  setText("ram-avail", `${data.memory.available_gb} GB`);
-  setText("ram-used", `${data.memory.used_percent}%`);
-  setMeter("ram-meter", data.memory.used_percent);
-
-  setText("disk-path", data.disk.path);
-  setText("disk-free", `${data.disk.free_gb} GB free of ${data.disk.total_gb} GB`);
-  setMeter("disk-meter", data.disk.used_percent);
-
-  setText("python", data.python.version);
-  setText("git", data.git.available ? data.git.version.replace(/^git version /, "") : "not found");
-  setText(
-    "torch",
-    data.torch.installed
-      ? `${data.torch.version}${data.torch.cuda_available ? " · CUDA available" : " · CPU only"}`
-      : "not installed (Phase 2)"
-  );
-
-  const gpu = data.gpu;
-  document.getElementById("gpu-body").hidden = !gpu.available;
-  document.getElementById("gpu-reason").hidden = gpu.available;
-  if (gpu.available) {
-    const device = gpu.devices[0];
-    setText("gpu-name", device.name);
-    setText("cuda", `CUDA ${gpu.cuda_driver_version ?? "unknown"}`);
-    setText("vram-total", `${(device.vram_total_mb / 1024).toFixed(1)} GB`);
-    setText(
-      "vram-used",
-      device.vram_used_mb === null
-        ? "not reported"
-        : `${(device.vram_used_mb / 1024).toFixed(2)} GB of ${(device.vram_total_mb / 1024).toFixed(1)} GB`
-    );
-    setText("driver", device.driver_version ?? "not reported");
-    setText("temp", device.temperature_c === null ? "not reported" : `${device.temperature_c} °C`);
-    setText("util", device.utilization_percent === null ? "not reported" : `${device.utilization_percent}%`);
-    if (device.vram_used_mb !== null) {
-      setMeter("vram-meter", (device.vram_used_mb / device.vram_total_mb) * 100);
-    } else {
-      setMeter("vram-meter", 0);
-    }
+function updateStrip() {
+  const { health, runtime, models: modelsData, inference, errors } = globalState;
+  if (health) {
+    setReadout("api", {
+      value: health.status === "ok" ? `Online · v${health.version}` : health.status,
+      sub: health.app_name || "MIE API",
+      state: health.status === "ok" ? "ok" : "warn",
+    });
   } else {
-    setText("gpu-name", "Not available");
-    document.getElementById("gpu-reason").textContent = gpu.reason ?? "No GPU detected";
-    setMeter("vram-meter", 0);
-  }
-  clearError("hardware-error");
-}
-
-async function loadHardware() {
-  try {
-    const res = await apiFetch("/hardware");
-    if (!res.ok) throw new Error(`hardware returned HTTP ${res.status}`);
-    renderHardware(await res.json());
-  } catch (err) {
-    showError("hardware-error", `Could not load hardware data: ${err.message}`);
-  }
-}
-
-/* ---------- Models ---------- */
-const MODEL_STATE_LABELS = {
-  not_installed: "Not installed",
-  downloading: "Downloading",
-  installed: "Installed",
-  loading: "Loading",
-  ready: "Ready",
-  unloading: "Unloading",
-  error: "Error",
-};
-
-let modelPollTimer = null;
-
-function modelButton(label, action, modelId, options = {}) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `btn btn-sm${options.danger ? " btn-danger" : ""}`;
-  button.textContent = label;
-  button.dataset.action = action;
-  button.dataset.modelId = modelId;
-  button.disabled = Boolean(options.disabled);
-  if (options.title) button.title = options.title;
-  return button;
-}
-
-function modelCard(model) {
-  const card = document.createElement("article");
-  card.className = "model-card";
-  card.dataset.modelId = model.model_id;
-
-  const head = document.createElement("div");
-  head.className = "model-head";
-  const titleWrap = document.createElement("div");
-  const title = document.createElement("p");
-  title.className = "model-title";
-  title.textContent = model.display_name;
-  const meta = document.createElement("p");
-  meta.className = "model-meta";
-  meta.textContent = [
-    `${model.params_b}B`,
-    model.quantization,
-    formatBytes(model.size_bytes),
-    `v${model.version}`,
-    model.licence_spdx,
-  ].join(" · ");
-  titleWrap.append(title, meta);
-
-  const chips = document.createElement("div");
-  chips.className = "model-chips";
-  const stateChip = document.createElement("span");
-  stateChip.className = `chip state-chip state-${model.state}`;
-  stateChip.textContent = MODEL_STATE_LABELS[model.state] ?? model.state;
-  chips.appendChild(stateChip);
-  if (model.recommended) {
-    const rec = document.createElement("span");
-    rec.className = "chip";
-    rec.textContent = "Recommended";
-    chips.appendChild(rec);
-  }
-  if (model.update_available) {
-    const update = document.createElement("span");
-    update.className = "chip chip-update";
-    update.textContent = `Update ${model.installed_version} → ${model.version}`;
-    chips.appendChild(update);
-  }
-  head.append(titleWrap, chips);
-  card.appendChild(head);
-
-  if (model.notes) {
-    const note = document.createElement("p");
-    note.className = "model-note";
-    note.textContent = model.notes;
-    card.appendChild(note);
+    setReadout("api", {
+      value: errors.health ? "Unreachable" : "Checking…",
+      sub: errors.health ? errors.health.message : "GET /health",
+      state: errors.health ? "error" : "",
+    });
   }
 
-  if (model.state === "downloading") {
-    const progress = document.createElement("div");
-    progress.className = "progress";
-    progress.setAttribute("role", "progressbar");
-    progress.setAttribute("aria-valuemin", "0");
-    progress.setAttribute("aria-valuemax", "100");
-    progress.setAttribute("aria-valuenow", String(model.percent));
-    const fill = document.createElement("div");
-    fill.className = "progress-fill";
-    fill.style.width = `${model.percent}%`;
-    progress.appendChild(fill);
-    const text = document.createElement("p");
-    text.className = "progress-text";
-    text.textContent = `${model.percent}% · ${formatBytes(model.bytes_downloaded)} of ${formatBytes(model.total_bytes)}`;
-    card.append(progress, text);
-  } else if (model.state === "error") {
-    const error = document.createElement("p");
-    error.className = "error";
-    error.textContent = model.error_message || model.detail || "The last operation failed.";
-    card.appendChild(error);
+  const loaded = (modelsData && modelsData.loaded_model) || (inference && inference.loaded_model) || (runtime && runtime.loaded_model);
+  if (modelsData || inference || runtime) {
+    setReadout("model", {
+      value: loaded || "None loaded",
+      sub: loaded ? "GET /api/v1/models" : `${modelsData ? modelsData.count : 0} registered in the local registry`,
+      state: loaded ? "ok" : "",
+    });
+  } else if (errors.models) {
+    setReadout("model", { value: "Unavailable", sub: errors.models.message, state: "error" });
   }
 
-  const actions = document.createElement("div");
-  actions.className = "model-actions";
-  const unavailableReason = model.download_available
-    ? ""
-    : "No verified download source in the catalog. Add the file URL and checksum first.";
-  const canDownload = model.download_available && !["downloading", "loading", "ready"].includes(model.state);
-
-  actions.appendChild(
-    modelButton(
-      model.installed ? "Download again" : "Download",
-      "download",
-      model.model_id,
-      { disabled: !canDownload, title: unavailableReason || "Download the verified model files" }
-    )
-  );
-  if (model.state === "downloading") {
-    actions.appendChild(modelButton("Cancel", "cancel", model.model_id, { danger: true }));
-  }
-  actions.appendChild(
-    modelButton("Load", "load", model.model_id, {
-      disabled: !model.installed || !["installed", "error"].includes(model.state),
-      title: "Verify the files and mark the model ready",
-    })
-  );
-  actions.appendChild(
-    modelButton("Unload", "unload", model.model_id, {
-      disabled: model.state !== "ready",
-      title: "Release the model",
-    })
-  );
-  actions.appendChild(
-    modelButton("Verify", "verify", model.model_id, {
-      disabled: !model.installed || ["downloading", "loading", "unloading"].includes(model.state),
-      title: "Recompute the SHA-256 of the installed files",
-    })
-  );
-  actions.appendChild(
-    modelButton("Remove", "remove", model.model_id, {
-      danger: true,
-      disabled: !model.installed || ["ready", "downloading", "loading"].includes(model.state),
-      title: "Delete the model files from disk",
-    })
-  );
-  card.appendChild(actions);
-  return card;
-}
-
-function renderModels(data, storage) {
-  document.getElementById("models-dir").textContent = `Model directory: ${data.model_dir}`;
-  setText("storage-used", formatBytes(storage.total_bytes));
-  setText("storage-partial", formatBytes(storage.partial_bytes));
-  setText(
-    "storage-free",
-    storage.free_gb === null ? "not reported" : `${storage.free_gb} GB free`
-  );
-  setText(
-    "storage-untracked",
-    storage.untracked_files
-      ? `${formatBytes(storage.untracked_bytes)} · ${storage.untracked_files} file(s)`
-      : "none"
-  );
-
-  const list = document.getElementById("model-list");
-  list.innerHTML = "";
-  const empty = document.getElementById("models-empty");
-  empty.hidden = data.count > 0;
-  if (data.count === 0) {
-    empty.textContent = "The catalog is empty. Add model entries to catalog/models.json and restart.";
-  }
-  for (const model of data.models) {
-    list.appendChild(modelCard(model));
+  if (inference) {
+    const available = inference.backend_available;
+    setReadout("backend", {
+      value: available ? inference.backend || "available" : "Unavailable",
+      sub: inference.backend_reason || (available ? "GET /api/v1/inference/status" : "Backend not ready"),
+      state: available ? "ok" : "warn",
+    });
+  } else if (errors.inference) {
+    setReadout("backend", { value: "Unavailable", sub: errors.inference.message, state: "error" });
   }
 
-  clearTimeout(modelPollTimer);
-  if (data.models.some((model) => ["downloading", "loading"].includes(model.state))) {
-    modelPollTimer = setTimeout(loadModels, 1200);
+  if (runtime) {
+    const vram = runtime.vram_total_mb ? `${formatNumber(runtime.vram_total_mb, 0)} MB VRAM` : "no VRAM reported";
+    setReadout("device", {
+      value: runtime.device || "not selected",
+      sub: runtime.gpu_available ? `GPU detected · ${vram}` : vram,
+      state: runtime.device ? "ok" : "",
+    });
+  } else if (errors.runtime) {
+    setReadout("device", { value: "Unavailable", sub: errors.runtime.message, state: "error" });
   }
 }
 
-async function loadModels() {
-  try {
-    const [listRes, storageRes] = await Promise.all([
-      apiFetch("", { base: MODELS_API }),
-      apiFetch("/storage", { base: MODELS_API }),
-    ]);
-    if (!listRes.ok) throw new Error(`models returned HTTP ${listRes.status}`);
-    if (!storageRes.ok) throw new Error(`storage returned HTTP ${storageRes.status}`);
-    renderModels(await listRes.json(), await storageRes.json());
-    clearError("models-error");
-  } catch (err) {
-    showError("models-error", `Could not load the model registry: ${err.message}`);
+function updateNavFlags() {
+  const playback = document.querySelector('[data-nav-flag="playground"]');
+  const modelsFlag = document.querySelector('[data-nav-flag="models"]');
+  const backendDown = Boolean(globalState.errors.inference) || (globalState.inference && globalState.inference.backend_available === false);
+  if (playback) {
+    playback.hidden = !backendDown;
+    playback.textContent = globalState.errors.inference ? "offline" : "backend";
+    playback.title = globalState.errors.inference ? "Inference endpoint unreachable" : globalState.inference.backend_reason || "Inference backend unavailable";
+  }
+  const registryDown = Boolean(globalState.errors.models);
+  if (modelsFlag) {
+    modelsFlag.hidden = !registryDown;
+    modelsFlag.textContent = "offline";
+    modelsFlag.title = registryDown ? globalState.errors.models.message : "";
+  }
+  const led = document.getElementById("rail-led");
+  if (led) {
+    const state = globalState.errors.health ? "is-error" : globalState.health ? "is-ok" : "is-warn";
+    led.className = `led ${state}`;
   }
 }
 
-const MODEL_ACTIONS = {
-  download: (id) => ({ method: "POST", path: `/${id}/download` }),
-  cancel: (id) => ({ method: "DELETE", path: `/${id}/download` }),
-  load: (id) => ({ method: "POST", path: `/${id}/load` }),
-  unload: (id) => ({ method: "POST", path: `/${id}/unload` }),
-  verify: (id) => ({ method: "POST", path: `/${id}/verify` }),
-  remove: (id) => ({ method: "DELETE", path: `/${id}` }),
-};
+function updateIdentity() {
+  const config = getConfig();
+  document.getElementById("rail-owner").textContent = config.ownerId;
+  document.getElementById("owner-chip").textContent = `owner: ${config.ownerId}`;
+  document.getElementById("rail-endpoint").textContent = apiBaseLabel();
+  const docs = document.getElementById("docs-link");
+  const base = getApiBase();
+  docs.href = `${base}/docs`;
+  document.title = "Mini AI Studio — MIE Studio";
+}
 
-async function runModelAction(button) {
-  const { action, modelId } = button.dataset;
-  const request = MODEL_ACTIONS[action]?.(modelId);
-  if (!request) return;
-  button.disabled = true;
-  try {
-    const res = await apiFetch(request.path, { base: MODELS_API, method: request.method });
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      throw new Error(body?.error?.message || `HTTP ${res.status}`);
+export function refreshGlobal({ quiet = false } = {}) {
+  if (loadingGlobal) return loadingGlobal;
+  const owner = getOwner();
+  const btn = document.getElementById("global-refresh");
+  if (btn) btn.disabled = true;
+  loadingGlobal = (async () => {
+    const jobs = {
+      health: api("/health"),
+      runtime: api("/api/v1/runtime/status", { query: { owner_id: owner } }),
+      models: api("/api/v1/models"),
+      inference: api("/api/v1/inference/status", { query: { owner_id: owner } }),
+      hardware: api("/api/v1/system/hardware"),
+    };
+    const keys = Object.keys(jobs);
+    const results = await Promise.allSettled(keys.map((key) => jobs[key]));
+    results.forEach((result, i) => {
+      const key = keys[i];
+      if (result.status === "fulfilled") {
+        globalState[key] = result.value;
+        delete globalState.errors[key];
+      } else {
+        delete globalState[key];
+        globalState.errors[key] = result.reason;
+      }
+    });
+    globalState.loadedAt = new Date().toISOString();
+    updateStrip();
+    updateNavFlags();
+    window.dispatchEvent(new CustomEvent("mie:global", { detail: globalState }));
+    if (!quiet && globalState.errors.health) {
+      toast("MIE API is unreachable", { tone: "error", sub: globalState.errors.health.message });
     }
-    clearError("models-error");
-  } catch (err) {
-    showError("models-error", `${action} failed: ${err.message}`);
-  } finally {
-    await loadModels();
-  }
-}
-
-async function rescanModels() {
-  const button = document.getElementById("models-refresh");
-  button.disabled = true;
-  try {
-    const res = await apiFetch("/discover", { base: MODELS_API, method: "POST" });
-    if (!res.ok) throw new Error(`scan returned HTTP ${res.status}`);
-    const report = await res.json();
-    const scan = document.getElementById("models-scan");
-    scan.hidden = false;
-    scan.textContent = `Scanned ${report.found} file(s): ${report.tracked} tracked, ${report.untracked} untracked${
-      report.missing.length ? `, missing: ${report.missing.join(", ")}` : ""
-    }.`;
-    await loadModels();
-  } catch (err) {
-    showError("models-error", `Could not scan the model directory: ${err.message}`);
-  } finally {
-    button.disabled = false;
-  }
-}
-
-document.getElementById("model-list").addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-action]");
-  if (button) runModelAction(button);
-});
-document.getElementById("models-refresh").addEventListener("click", rescanModels);
-
-
-/* ---------- Orchestration ---------- */
-function loadAll() {
-  loadHealth();
-  loadHardware();
-  loadModels();
-}
-
-refreshBtn.addEventListener("click", loadAll);
-
-/* Sidebar active-state follows clicks (single page anchors). */
-document.querySelectorAll(".nav-link").forEach((link) => {
-  link.addEventListener("click", () => {
-    document.querySelectorAll(".nav-link").forEach((l) => l.classList.remove("is-active"));
-    link.classList.add("is-active");
+    return globalState;
+  })();
+  loadingGlobal.finally(() => {
+    loadingGlobal = null;
+    if (btn) btn.disabled = false;
   });
+  return loadingGlobal;
+}
+
+/* ---------- rail ---------- */
+const rail = document.getElementById("rail");
+const scrim = document.getElementById("rail-scrim");
+const menuToggle = document.getElementById("menu-toggle");
+let lastRailFocus = null;
+
+function isMobile() {
+  return window.matchMedia("(max-width: 900px)").matches;
+}
+
+function syncRailInert() {
+  if (isMobile() && !rail.classList.contains("open")) rail.setAttribute("inert", "");
+  else rail.removeAttribute("inert");
+}
+
+function openRail() {
+  lastRailFocus = document.activeElement;
+  rail.classList.add("open");
+  scrim.hidden = false;
+  menuToggle.setAttribute("aria-expanded", "true");
+  syncRailInert();
+  const first = rail.querySelector(".nav-link");
+  if (first) first.focus();
+}
+
+function closeRail({ restoreFocus = true } = {}) {
+  if (!rail.classList.contains("open")) return;
+  rail.classList.remove("open");
+  scrim.hidden = true;
+  menuToggle.setAttribute("aria-expanded", "false");
+  syncRailInert();
+  if (restoreFocus && lastRailFocus && typeof lastRailFocus.focus === "function") lastRailFocus.focus();
+}
+
+menuToggle.addEventListener("click", () => {
+  if (rail.classList.contains("open")) closeRail();
+  else openRail();
+});
+document.getElementById("rail-close").addEventListener("click", () => closeRail());
+scrim.addEventListener("click", () => closeRail());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && rail.classList.contains("open")) closeRail();
+});
+window.addEventListener("resize", () => {
+  if (!isMobile()) closeRail({ restoreFocus: false });
+  syncRailInert();
+});
+rail.querySelectorAll(".nav-link").forEach((link) => link.addEventListener("click", () => closeRail({ restoreFocus: false })));
+
+/* ---------- routing ---------- */
+function parseRoute() {
+  const raw = (window.location.hash || "").replace(/^#\/?/, "").split("?")[0].trim();
+  return ROUTES[raw] ? raw : DEFAULT_ROUTE;
+}
+
+async function showRoute(name, { focus = true } = {}) {
+  const route = ROUTES[name] || ROUTES[DEFAULT_ROUTE];
+  const routeName = ROUTES[name] ? name : DEFAULT_ROUTE;
+  const changed = routeName !== currentRoute;
+  currentRoute = routeName;
+  document.querySelectorAll(".view").forEach((section) => {
+    section.hidden = section.dataset.view !== routeName;
+  });
+  document.querySelectorAll(".nav-link").forEach((link) => {
+    const active = link.dataset.route === routeName;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  document.getElementById("crumb-index").textContent = route.index;
+  document.getElementById("crumb-title").textContent = route.title;
+  document.title = `${route.title} — MIE Studio`;
+
+  const section = document.querySelector(`.view[data-view="${routeName}"]`);
+  if (!section) return;
+  try {
+    if (!initialized.has(routeName)) {
+      initialized.add(routeName);
+      await route.module.init(section, ctx);
+    } else {
+      await route.module.refresh(section, ctx);
+    }
+  } catch (err) {
+    console.error(`Failed to initialise view ${routeName}`, err);
+    toast(`Could not open ${route.title}`, { tone: "error", sub: err && err.message ? err.message : "" });
+  }
+  currentRefresh = async () => {
+    const mod = ROUTES[routeName].module;
+    if (initialized.has(routeName) && mod.refresh) await mod.refresh(section, ctx);
+  };
+  if (focus && changed) {
+    closeRail({ restoreFocus: false });
+    const heading = section.querySelector("h2");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+}
+
+window.addEventListener("hashchange", () => showRoute(parseRoute()));
+
+/* ---------- global events ---------- */
+window.addEventListener("mie:request-id", (event) => {
+  const cell = document.querySelector('[data-strip="request"] [data-strip-value="request"]');
+  if (cell) cell.textContent = event.detail || "—";
 });
 
-loadAll();
-setInterval(loadHealth, 15000);
+window.addEventListener("mie:config", async () => {
+  updateIdentity();
+  initialized.clear();
+  await refreshGlobal({ quiet: true });
+  await showRoute(currentRoute || parseRoute(), { focus: false });
+});
+
+document.getElementById("global-refresh").addEventListener("click", async (event) => {
+  const btn = event.currentTarget;
+  btn.disabled = true;
+  await refreshGlobal();
+  btn.disabled = false;
+  if (currentRoute) currentRefresh();
+});
+
+/* ---------- boot ---------- */
+async function boot() {
+  updateIdentity();
+  syncRailInert();
+  if (!window.location.hash) {
+    history.replaceState(null, "", `#/${DEFAULT_ROUTE}`);
+  }
+  const routeName = parseRoute();
+  await showRoute(routeName, { focus: false });
+  refreshGlobal({ quiet: true });
+  document.querySelector('[data-strip-value="request"]').textContent = getLastRequestId() || "—";
+}
+
+boot().catch((err) => {
+  console.error("MIE Studio failed to boot", err);
+  toast("MIE Studio failed to start", { tone: "error", sub: err && err.message ? err.message : "" });
+});
