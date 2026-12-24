@@ -1,13 +1,75 @@
 """Dashboard smoke tests: every page renders for a signed-in operator."""
 from __future__ import annotations
 
+import importlib.util
+import os
+import sys
+from unittest.mock import patch
+
+from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.core.exceptions import ImproperlyConfigured
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.agents.models import Run
 from apps.evaluation.models import EvalSuite
 from apps.registry.models import ModelArtifact
 from apps.training.models import Dataset
+
+
+class DeploymentTests(SimpleTestCase):
+    def load_settings(self, **env):
+        spec = importlib.util.spec_from_file_location("deployment_settings", settings.BASE_DIR / "aiplatform/settings.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, env, clear=True):
+            spec.loader.exec_module(module)
+        return vars(module)
+
+    def test_vercel_accepts_project_hosts_and_rejects_unrelated_hosts(self):
+        config = self.load_settings(
+            VERCEL_ENV="production",
+            DJANGO_SECRET_KEY="test-key",
+            DJANGO_DEBUG="true",
+            DJANGO_ALLOWED_HOSTS="studio.example.com",
+            VERCEL_PROJECT_PRODUCTION_URL="project.vercel.app",
+            VERCEL_BRANCH_URL="project-main.vercel.app",
+            VERCEL_URL="project-build.vercel.app",
+        )
+        self.assertFalse(config["DEBUG"])
+        self.assertFalse(config["AI_ALLOW_SCRIPTED"])
+        self.assertTrue(config["SESSION_COOKIE_SECURE"])
+        self.assertTrue(config["CSRF_COOKIE_SECURE"])
+        self.assertEqual(config["SECRET_KEY"], "test-key")
+        self.assertEqual(config["DATABASES"]["default"]["ENGINE"], "django.db.backends.dummy")
+        hosts = ["studio.example.com", "project.vercel.app", "project-main.vercel.app", "project-build.vercel.app"]
+        self.assertCountEqual(config["ALLOWED_HOSTS"], hosts)
+        with self.settings(ALLOWED_HOSTS=config["ALLOWED_HOSTS"], DEBUG=False):
+            for host in hosts:
+                response = self.client.get("/", HTTP_HOST=host, secure=True)
+                self.assertRedirects(response, "/accounts/login/?next=/", fetch_redirect_response=False)
+            with self.assertLogs("django.security.DisallowedHost", level="ERROR"):
+                response = self.client.get("/", HTTP_HOST="unrelated.vercel.app", secure=True)
+            self.assertNotContains(response, "Traceback", status_code=400)
+
+    def test_vercel_requires_shared_key_except_for_static_collection(self):
+        with self.assertRaisesRegex(ImproperlyConfigured, "DJANGO_SECRET_KEY"):
+            self.load_settings(VERCEL="1")
+        for argv in (["manage.py"], ["manage.py", "collectstatic", "--noinput"]):
+            with patch.object(sys, "argv", argv):
+                self.assertTrue(self.load_settings(VERCEL="1")["SECRET_KEY"])
+
+    @override_settings(ON_VERCEL=True, DATABASE_URL="")
+    def test_without_hosted_database_login_does_not_accept_credentials(self):
+        response = self.client.get("/accounts/login/")
+        self.assertContains(response, "Sign-in is unavailable")
+        self.assertNotContains(response, 'type="password"')
+        self.assertEqual(self.client.post("/accounts/login/").status_code, 503)
+
+    @override_settings(ON_VERCEL=True, DATABASE_URL="postgresql://db.example.com/tenor")
+    def test_configured_database_enables_the_django_login_form(self):
+        response = self.client.get("/accounts/login/")
+        self.assertContains(response, 'type="password"')
+        self.assertNotContains(response, "Sign-in is unavailable")
 
 
 @override_settings(AI_EMBEDDING_BACKEND="hashing")

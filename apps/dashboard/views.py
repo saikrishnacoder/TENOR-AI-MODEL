@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
 from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,6 +21,17 @@ from apps.memory.services import prune, recall
 from apps.registry.models import ModelArtifact
 from apps.training.models import Dataset, TrainingJob
 from apps.training.services import import_jsonl, start_job
+
+
+def sign_in(request: HttpRequest) -> HttpResponse:
+    if settings.ON_VERCEL and not settings.DATABASE_URL:
+        return render(
+            request,
+            "registration/login.html",
+            {"sign_in_unavailable": True},
+            status=503 if request.method == "POST" else 200,
+        )
+    return LoginView.as_view()(request)
 
 
 @login_required

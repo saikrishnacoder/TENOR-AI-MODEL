@@ -57,13 +57,23 @@ export DATABASE_URL=postgresql://aiplatform:aiplatform@127.0.0.1:5432/aiplatform
 python manage.py migrate && python manage.py seed_platform
 ```
 
+## Vercel dashboard
+
+The root Vercel project serves the Django dashboard and REST API. The separate
+[Mini Studio](mini-ai-model/README.md) runs on the machine that hosts the model.
+The Vercel function excludes local model weights and training dependencies.
+
+Follow the [Vercel setup guide](VERCEL_DEPLOYMENT.md) to configure a signing key,
+PostgreSQL and a reachable inference service. Until a database is connected,
+the dashboard disables sign-in and `/api/health/` reports degraded service.
+
 ## Configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | unset (SQLite at `data/db.sqlite3`) | PostgreSQL connection string |
 | `REDIS_URL` | unset (in-memory channel layer) | Redis for Channels and Celery |
-| `AI_DEFAULT_BACKEND` | `transformers` | `transformers`, `ollama`, `openai_compat`, `fake`, `scripted` |
+| `AI_DEFAULT_BACKEND` | `transformers` | `transformers`, `ollama`, `openai_compatible`, `fake`, `scripted` |
 | `AI_DEFAULT_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | HF repo or local path |
 | `AI_MODEL_DIR` | `data/models` | where local checkpoints live |
 | `AI_EMBEDDING_BACKEND` | `auto` | `auto`, `sentence-transformers` or `hashing` |

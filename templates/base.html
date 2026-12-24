@@ -29,11 +29,13 @@
       <a href="{% url 'dashboard:settings' %}" class="{% if nav == 'settings' %}active{% endif %}">Settings</a>
     </nav>
     <div class="sidebar-foot">
+      {% if request.user.is_authenticated %}
       <span>Signed in as {{ request.user.username|default:"guest" }}</span>
       <a href="/api/" class="small">REST API</a>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}
         <button class="btn small" type="submit">Sign out</button>
       </form>
+      {% endif %}
     </div>
   </aside>
   <main class="main">

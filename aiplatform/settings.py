@@ -6,7 +6,11 @@ environment, so the same code runs in development, docker-compose and CI.
 from __future__ import annotations
 
 import os
+import secrets
+import sys
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -19,9 +23,26 @@ def env_list(name: str, default: str = "") -> list[str]:
     return [part.strip() for part in os.environ.get(name, default).split(",") if part.strip()]
 
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
-DEBUG = env_bool("DJANGO_DEBUG", True)
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
+ON_VERCEL = env_bool("VERCEL") or os.environ.get("VERCEL_ENV") in {"preview", "production"}
+DEBUG = not ON_VERCEL and env_bool("DJANGO_DEBUG", True)
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "" if ON_VERCEL else "localhost,127.0.0.1,testserver")
+if ON_VERCEL:
+    if not SECRET_KEY:
+        # Vercel probes manage.py without a command before it runs collectstatic.
+        # Neither build step signs sessions. Runtime instances must share a key.
+        if not (sys.argv and Path(sys.argv[0]).name == "manage.py" and sys.argv[1:2] in ([], ["collectstatic"])):
+            raise ImproperlyConfigured("Set DJANGO_SECRET_KEY for this Vercel environment.")
+        SECRET_KEY = secrets.token_urlsafe(64)
+    for variable in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL"):
+        host = os.environ.get(variable, "").strip().lower()
+        if host and host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(host)
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+elif not SECRET_KEY:
+    SECRET_KEY = "dev-only-insecure-key-change-me"
+
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 INSTALLED_APPS = [
@@ -94,6 +115,9 @@ if DATABASE_URL:
             "CONN_MAX_AGE": 60,
         }
     }
+elif ON_VERCEL:
+    # A function's local filesystem cannot store persistent accounts or sessions.
+    DATABASES = {"default": {"ENGINE": "django.db.backends.dummy"}}
 else:
     DATABASES = {
         "default": {
