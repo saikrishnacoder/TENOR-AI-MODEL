@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from rest_framework import serializers
 
 from apps.agents.models import Agent, Approval, Artifact, Run, RunEvent, Step, ToolCall
+from apps.core.model_policy import MODEL_ERROR, model_allowed, policy_enabled, selection_errors
 from apps.evaluation.models import EvalCase, EvalResult, EvalRun, EvalSuite, Feedback
 from apps.knowledge.models import Chunk, Document
 from apps.memory.models import MemoryItem
@@ -84,6 +85,12 @@ class RunSerializer(serializers.ModelSerializer):
 
 
 class RunCreateSerializer(serializers.Serializer):
+    def validate(self, attrs):
+        errors = selection_errors(attrs.get("backend"), attrs.get("model"))
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
     objective = serializers.CharField(min_length=8, max_length=8000)
     backend = serializers.CharField(required=False, allow_blank=True, max_length=32)
     model = serializers.CharField(required=False, allow_blank=True, max_length=200)
@@ -124,6 +131,13 @@ class MemoryCreateSerializer(serializers.Serializer):
 
 
 class ModelSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        default = attrs.get("is_default", getattr(self.instance, "is_default", False))
+        repo = attrs.get("hf_repo", getattr(self.instance, "hf_repo", ""))
+        if policy_enabled() and default and not model_allowed(repo):
+            raise serializers.ValidationError({"hf_repo": MODEL_ERROR})
+        return attrs
+
     class Meta:
         model = ModelArtifact
         fields = (
@@ -150,10 +164,23 @@ class DatasetSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Dataset
-        fields = ("id", "name", "description", "status", "stats", "record_count", "created_at")
+        fields = (
+            "id", "name", "description", "status", "stats", "record_count", "created_at",
+            "source", "license", "rights_confirmed_at", "rights_confirmed_by", "content_sha256",
+        )
+        read_only_fields = (
+            "source", "license", "rights_confirmed_at", "rights_confirmed_by", "content_sha256",
+        )
 
     def get_record_count(self, obj: Dataset) -> int:
         return obj.records.count()
+
+
+class DatasetRightsSerializer(serializers.Serializer):
+    confirmed = serializers.BooleanField()
+    content_sha256 = serializers.CharField(max_length=64, required=False, default="")
+    source = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    license = serializers.CharField(max_length=160, required=False, allow_blank=True)
 
 
 class DatasetImportSerializer(serializers.Serializer):
@@ -175,6 +202,7 @@ class TrainingJobSerializer(serializers.ModelSerializer):
 
 
 class TrainingJobCreateSerializer(serializers.Serializer):
+    launch = serializers.BooleanField(default=True)
     name = serializers.CharField(max_length=150)
     dataset = serializers.IntegerField()
     method = serializers.ChoiceField(choices=TrainingJob.Method.choices, default=TrainingJob.Method.DRY_RUN)

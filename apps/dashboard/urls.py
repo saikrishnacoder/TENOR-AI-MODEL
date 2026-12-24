@@ -20,6 +20,7 @@ urlpatterns = [
     path("memory/prune/", views.memory_prune, name="memory_prune"),
     path("training/", views.training_page, name="training"),
     path("training/datasets/new/", views.dataset_create, name="dataset_create"),
+    path("training/datasets/<int:dataset_id>/rights/", views.dataset_rights, name="dataset_rights"),
     path("training/jobs/new/", views.training_create, name="training_create"),
     path("evals/", views.eval_page, name="evals"),
     path("evals/<int:suite_id>/run/", views.eval_run, name="eval_run"),

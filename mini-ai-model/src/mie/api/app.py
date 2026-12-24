@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from mie import __version__
 from mie.api.errors import register_exception_handlers
+from mie.api.routes import completions
 from mie.api.routes import conversations as conversation_routes
 from mie.api.routes import evaluation as evaluation_routes
 from mie.api.routes import inference as inference_routes
@@ -137,12 +138,20 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         discovered = registry.sync_from_directory(settings.model_directory, recursive=True)
         if settings.require_token:
             application.state.token = read_or_create_token(settings.token_path)
+            if (
+                settings.inference_api_key
+                and application.state.token == settings.inference_api_key.get_secret_value()
+            ):
+                raise RuntimeError("Studio and chat must have different credentials")
             if application.state.token is None:
                 logger.error(
                     "Token authentication is enabled but %s could not be read or "
                     "created; every API request will be rejected",
                     settings.token_path,
                 )
+        if settings.startup_model:
+            # Never download weights implicitly. Fail visibly on a missing or unapproved model.
+            manager.load(settings.startup_model)
         logger.info(
             "%s v%s starting (%s); %d local model file(s) in %s",
             settings.app_name,
@@ -151,9 +160,13 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
             discovered,
             settings.model_directory,
         )
-        yield
-        tasks.shutdown()
-        logger.info("%s stopped", settings.app_name)
+        try:
+            yield
+        finally:
+            tasks.shutdown()
+            if settings.startup_model and manager.loaded_model:
+                manager.unload(manager.loaded_model.model_id)
+            logger.info("%s stopped", settings.app_name)
 
     app = FastAPI(
         title=settings.app_name,
@@ -182,7 +195,7 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
 
     @app.middleware("http")
     async def local_access_guard(request: Request, call_next):
-        """Host allowlist, body limit and optional bearer token for /api/v1."""
+        """Use separate credentials for management and inference-only requests."""
         host = _host_from_header(request.headers.get("host", ""))
         if host not in settings.allowed_hosts:
             return _error(421, "invalid_host", f"Host header not allowed: {host or '(missing)'}")
@@ -197,7 +210,7 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
             if fetch_site == "cross-site" and origin is None:
                 return _error(403, "invalid_origin", "Cross-site requests are not allowed")
 
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith(("/api/", "/v1/")):
             body_limit = settings.max_request_bytes
             if (
                 request.method == "POST"
@@ -228,7 +241,11 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
                     )
 
             expected = getattr(app.state, "token", None)
-            if settings.require_token:
+            if request.url.path.startswith("/v1/"):
+                if not settings.inference_api_key:
+                    return _error(404, "not_found", "Chat service is disabled")
+                expected = settings.inference_api_key.get_secret_value()
+            if settings.require_token or request.url.path.startswith("/v1/"):
                 provided = extract_bearer(request)
                 if (
                     not expected
@@ -250,7 +267,7 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         started = time.perf_counter()
         status_code = 500
         try:
-            if request.url.path.startswith("/api/"):
+            if request.url.path.startswith(("/api/", "/v1/")):
                 try:
                     response = await asyncio.wait_for(
                         call_next(request), timeout=settings.request_timeout_seconds
@@ -301,6 +318,8 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     app.include_router(runtime_routes.router)
     app.include_router(model_routes.router)
     app.include_router(inference_routes.router)
+    if settings.inference_api_key:
+        app.include_router(completions.router)
     app.include_router(conversation_routes.router)
     app.include_router(memory_routes.router)
     app.include_router(knowledge_routes.router)
@@ -315,6 +334,7 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         # Never disclose the API token in a remotely accessible Studio page.
         if (
             token
+            and not settings.inference_api_key
             and not settings.allow_non_local_bind
             and is_loopback_host(settings.host)
             and request.client

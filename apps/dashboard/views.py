@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 from apps.agents.models import Agent, Approval, Run, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
+from apps.core.model_policy import inference_unavailable
 from apps.evaluation.models import EvalRun, EvalSuite
 from apps.evaluation.services import run_suite
 from apps.knowledge import services as knowledge
@@ -20,7 +21,7 @@ from apps.memory.models import MemoryItem
 from apps.memory.services import prune, recall
 from apps.registry.models import ModelArtifact
 from apps.training.models import Dataset, TrainingJob
-from apps.training.services import import_jsonl, start_job
+from apps.training.services import import_jsonl, set_rights, start_job
 
 
 def sign_in(request: HttpRequest) -> HttpResponse:
@@ -58,6 +59,8 @@ def overview(request: HttpRequest) -> HttpResponse:
             "models": ModelArtifact.objects.filter(is_active=True)[:4],
             "backend": settings.AI_DEFAULT_BACKEND,
             "model_name": settings.AI_DEFAULT_MODEL,
+            "inference_unavailable": inference_unavailable(),
+            "local_only": settings.AI_LOCAL_ONLY,
             "nav": "overview",
         },
     )
@@ -79,6 +82,9 @@ def runs(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def run_create(request: HttpRequest) -> HttpResponse:
+    if inference_unavailable():
+        messages.error(request, "Hosted inference is unavailable.")
+        return redirect("dashboard:overview")
     objective = request.POST.get("objective", "").strip()
     if len(objective) < 8:
         messages.error(request, "Write a clearer objective (at least 8 characters).")
@@ -109,7 +115,7 @@ def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
             "events": run.events.order_by("id")[:200],
             "approvals": run.approvals.all(),
             "artifacts": run.artifacts.all(),
-            "pending_approval": run.approvals.filter(status=Approval.Status.PENDING).first(),
+            "pending_approval": None if inference_unavailable() else run.approvals.filter(status=Approval.Status.PENDING).first(),
             "nav": "runs",
         },
     )
@@ -119,6 +125,9 @@ def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
 @require_POST
 def approval_decide(request: HttpRequest, approval_id: int) -> HttpResponse:
     approval = get_object_or_404(Approval, pk=approval_id)
+    if inference_unavailable():
+        messages.error(request, "Hosted inference is unavailable.")
+        return redirect("dashboard:run_detail", run_id=approval.run_id)
     if approval.status != Approval.Status.PENDING:
         messages.info(request, "That approval was already decided.")
         return redirect("dashboard:run_detail", run_id=approval.run_id)
@@ -145,7 +154,8 @@ def models(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "dashboard/models.html",
-        {"models": ModelArtifact.objects.all(), "nav": "models", "default_model": settings.AI_DEFAULT_MODEL},
+        {"models": ModelArtifact.objects.all(), "nav": "models",
+         "default_model": settings.AI_DEFAULT_MODEL, "local_only": settings.AI_LOCAL_ONLY},
     )
 
 
@@ -209,10 +219,14 @@ def memory_prune(request: HttpRequest) -> HttpResponse:
 def training_page(request: HttpRequest) -> HttpResponse:
     datasets = Dataset.objects.all()
     jobs = TrainingJob.objects.select_related("dataset")[:25]
+    validation_only = settings.AI_LOCAL_ONLY or (settings.ON_VERCEL and settings.CELERY_TASK_ALWAYS_EAGER)
+    methods = TrainingJob.Method.choices
+    if validation_only:
+        methods = [(TrainingJob.Method.DRY_RUN.value, TrainingJob.Method.DRY_RUN.label)]
     return render(
         request,
         "dashboard/training.html",
-        {"datasets": datasets, "jobs": jobs, "methods": TrainingJob.Method.choices, "nav": "training"},
+        {"datasets": datasets, "jobs": jobs, "methods": methods, "validation_only": validation_only, "nav": "training"},
     )
 
 
@@ -223,7 +237,15 @@ def dataset_create(request: HttpRequest) -> HttpResponse:
     if not name:
         messages.error(request, "Dataset name is required.")
         return redirect("dashboard:training")
-    dataset = Dataset.objects.create(name=name, description=request.POST.get("description", ""), created_by=request.user)
+    if len(name) > 150:
+        messages.error(request, "Use a dataset name of 150 characters or fewer.")
+        return redirect("dashboard:training")
+    dataset, created = Dataset.objects.get_or_create(
+        name=name, defaults={"description": request.POST.get("description", ""), "created_by": request.user},
+    )
+    if not created:
+        messages.error(request, "That dataset name is already in use.")
+        return redirect("dashboard:training")
     raw = request.POST.get("jsonl", "")
     upload = request.FILES.get("file")
     if upload is not None:
@@ -238,17 +260,38 @@ def dataset_create(request: HttpRequest) -> HttpResponse:
 
 @login_required
 @require_POST
+def dataset_rights(request: HttpRequest, dataset_id: int) -> HttpResponse:
+    dataset = get_object_or_404(Dataset, pk=dataset_id)
+    try:
+        confirmed = request.POST.get("confirmed") == "yes"
+        set_rights(
+            dataset, request.user, confirmed=confirmed,
+            content_sha256=request.POST.get("content_sha256", ""),
+            license=request.POST.get("license", ""), source=request.POST.get("source", ""),
+        )
+        messages.success(request, "Training permission confirmed." if confirmed else "Permission withdrawn.")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    return redirect("dashboard:training")
+
+
+@login_required
+@require_POST
 def training_create(request: HttpRequest) -> HttpResponse:
     dataset = get_object_or_404(Dataset, pk=request.POST.get("dataset"))
     method = request.POST.get("method", TrainingJob.Method.DRY_RUN)
-    job = TrainingJob.objects.create(
+    job = TrainingJob(
         name=request.POST.get("name", f"{dataset.name} {method}")[:150],
         dataset=dataset,
         method=method,
         base_model_name=request.POST.get("base_model_name", settings.AI_DEFAULT_MODEL),
         created_by=request.user,
     )
-    start_job(job, launch=True)
+    try:
+        start_job(job, launch=True)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("dashboard:training")
     job.refresh_from_db()
     if job.status == TrainingJob.Status.SUCCEEDED:
         messages.success(request, f"Training job finished. Metrics: {job.metrics}")
@@ -263,13 +306,17 @@ def eval_page(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "dashboard/evals.html",
-        {"suites": suites, "runs": EvalRun.objects.select_related("suite")[:20], "nav": "evals"},
+        {"suites": suites, "runs": EvalRun.objects.select_related("suite")[:20], "nav": "evals",
+         "inference_unavailable": inference_unavailable()},
     )
 
 
 @login_required
 @require_POST
 def eval_run(request: HttpRequest, suite_id: int) -> HttpResponse:
+    if inference_unavailable():
+        messages.error(request, "Hosted inference is unavailable.")
+        return redirect("dashboard:evals")
     suite = get_object_or_404(EvalSuite, pk=suite_id)
     run = run_suite(suite)
     messages.success(request, f"Evaluation finished: {run.metrics.get('passed')}/{run.metrics.get('cases')} cases passed.")
@@ -283,15 +330,14 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         "dashboard/settings.html",
         {
             "nav": "settings",
+            "local_only": settings.AI_LOCAL_ONLY,
             "config": {
-                "Inference backend": settings.AI_DEFAULT_BACKEND,
+                "Inference backend": "Local Mini Studio only" if settings.AI_LOCAL_ONLY else settings.AI_DEFAULT_BACKEND,
                 "Model": settings.AI_DEFAULT_MODEL,
-                "Embedding model": settings.AI_EMBEDDING_MODEL,
-                "Ollama URL": settings.AI_OLLAMA_URL,
-                "OpenAI-compatible URL": settings.AI_OPENAI_COMPAT_URL or "not configured",
+                "Embeddings": settings.AI_EMBEDDING_BACKEND,
+                "Hosted inference": "Unavailable" if inference_unavailable() else "Configured",
                 "Database": "PostgreSQL" if settings.DATABASE_URL else "SQLite (development)",
-                "Redis": settings.REDIS_URL or "in-memory (development)",
-                "Workspace root": str(settings.AI_WORKSPACE_ROOT),
+                "Redis": "Configured" if settings.REDIS_URL else "Disabled",
                 "HTTP allowlist": ", ".join(settings.AI_HTTP_ALLOWLIST),
                 "Shell timeout (s)": settings.AI_SHELL_TIMEOUT,
                 "Step retries": settings.AI_STEP_MAX_RETRIES,

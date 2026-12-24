@@ -7,7 +7,9 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 const enabled = process.env.MIE_RUN_INTEGRATION === "1";
-const origin = "http://127.0.0.1:8000";
+const port = Number(process.env.MIE_STUDIO_TEST_PORT ?? 8000);
+assert.ok(Number.isInteger(port) && port >= 1 && port <= 65535);
+const origin = `http://127.0.0.1:${port}`;
 const owner = `studio-check-${randomUUID()}`;
 
 async function until(check, label, timeout = 15000) {

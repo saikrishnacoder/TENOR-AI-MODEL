@@ -4,7 +4,7 @@
 <div class="topbar">
   <div><div class="kicker">Model development</div><h1>Datasets &amp; training</h1></div>
 </div>
-<p class="muted">Fine-tuning (LoRA/QLoRA) and from-scratch training run as separate processes, never inside the web worker. RAG is not training: knowledge lives in the Knowledge page.</p>
+<p class="muted">{% if validation_only %}Use this dashboard to review datasets and validate configurations. Train in Mini Studio on the model host. Datasets do not sync automatically.{% else %}Fine-tuning and training from scratch run in separate processes. Manage retrieval documents on the Knowledge page.{% endif %}</p>
 
 <div class="split">
   <div>
@@ -16,7 +16,26 @@
           <tbody>
           {% for dataset in datasets %}
             <tr>
-              <td>{{ dataset.name }}</td>
+              <td>{{ dataset.name }}
+                <details>
+                  <summary>{% if dataset.rights_confirmed_at %}Permission confirmed{% else %}Review permission{% endif %}</summary>
+                  {% if dataset.created_by_id == request.user.pk or request.user.is_staff %}
+                  <form class="stack" method="post" action="{% url 'dashboard:dataset_rights' dataset.pk %}">
+                    {% csrf_token %}
+                    {% if dataset.rights_confirmed_at %}
+                    <p>{{ dataset.source }} · {{ dataset.license }} · {{ dataset.rights_confirmed_at }}</p>
+                    <button type="submit" name="confirmed" value="no" class="btn small">Withdraw permission</button>
+                    {% else %}
+                    <input type="hidden" name="content_sha256" value="{{ dataset.content_sha256 }}">
+                    <label>Source<input name="source" maxlength="500" required value="{{ dataset.source }}"></label>
+                    <label>Licence or permission basis<input name="license" maxlength="160" required value="{{ dataset.license }}"></label>
+                    <label><input type="checkbox" name="confirmed" value="yes" required> I have permission to train on these records.</label>
+                    <button type="submit" class="btn small">Confirm permission</button>
+                    {% endif %}
+                  </form>
+                  {% else %}Only the dataset owner or staff can change this setting.{% endif %}
+                </details>
+              </td>
               <td class="mono">{{ dataset.records.count }}</td>
               <td><span class="badge {{ dataset.status }}">{{ dataset.get_status_display }}</span></td>
               <td class="mono small">{{ dataset.stats.train|default:0 }} / {{ dataset.stats.validation|default:0 }}</td>
@@ -45,7 +64,7 @@
     </div>
 
     <div class="card">
-      <h2 style="font-size:var(--step-2)">Start a training job</h2>
+      <h2 style="font-size:var(--step-2)">{% if validation_only %}Validate a dataset{% else %}Start a training job{% endif %}</h2>
       {% if datasets %}
       <form method="post" action="{% url 'dashboard:training_create' %}" class="stack">
         {% csrf_token %}
@@ -59,8 +78,8 @@
         </select>
         <label for="base_model_name">Base model</label>
         <input id="base_model_name" type="text" name="base_model_name" value="Qwen/Qwen2.5-0.5B-Instruct">
-        <button class="btn primary" type="submit">Queue job</button>
-        <p class="hint">Dry run validates the dataset and prints the exact training command. Tiny-from-scratch trains a small LM on CPU in under a minute.</p>
+        <button class="btn primary" type="submit">{% if validation_only %}Validate configuration{% else %}Queue job{% endif %}</button>
+        <p class="hint">A dry run checks the dataset and previews the command without training a model.</p>
       </form>
       {% else %}
         <p class="muted">Create a dataset first.</p>

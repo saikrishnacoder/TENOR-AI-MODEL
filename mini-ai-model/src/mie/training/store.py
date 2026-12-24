@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS training_datasets (
     format TEXT NOT NULL,
     licence TEXT NOT NULL,
     source TEXT NOT NULL,
+    rights_confirmed_at TEXT,
     description TEXT NOT NULL DEFAULT '',
     size_bytes INTEGER NOT NULL,
     content_sha256 TEXT NOT NULL,
@@ -146,6 +147,16 @@ class SQLiteTrainingStore:
         try:
             with self._connection() as conn:
                 conn.executescript(_SCHEMA)
+                # Older lab databases have no permissions record. Preserve that
+                # distinction even when the licence field was populated.
+                conn.execute("BEGIN IMMEDIATE")
+                columns = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(training_datasets)")
+                }
+                if "rights_confirmed_at" not in columns:
+                    conn.execute(
+                        "ALTER TABLE training_datasets ADD COLUMN rights_confirmed_at TEXT"
+                    )
         except sqlite3.Error as exc:
             raise TrainingStoreError(f"Cannot initialise training store: {exc}") from exc
 
@@ -176,8 +187,8 @@ class SQLiteTrainingStore:
                 INSERT INTO training_datasets (
                     dataset_id, owner_id, name, filename, format, licence, source,
                     description, size_bytes, content_sha256, record_count, status,
-                    validation_json, storage_path, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    validation_json, storage_path, created_at, updated_at, rights_confirmed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.dataset_id,
@@ -196,8 +207,30 @@ class SQLiteTrainingStore:
                     storage_path,
                     _iso(record.created_at),
                     _iso(record.updated_at),
+                    _iso(record.rights_confirmed_at) if record.rights_confirmed_at else None,
                 ),
             )
+
+    def set_dataset_rights(self, record: DatasetRecord, confirmed: bool, now: datetime) -> None:
+        with self._lock, self._connection() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE training_datasets
+                   SET rights_confirmed_at = CASE WHEN ? THEN COALESCE(rights_confirmed_at, ?) END,
+                       updated_at = ?
+                 WHERE dataset_id = ? AND owner_id = ? AND content_sha256 = ?
+                """,
+                (
+                    confirmed,
+                    _iso(now),
+                    _iso(now),
+                    record.dataset_id,
+                    record.owner_id,
+                    record.content_sha256,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise TrainingStoreError("Dataset changed during confirmation")
 
     def update_dataset(self, record: DatasetRecord) -> None:
         with self._lock, self._connection() as conn:
@@ -230,6 +263,9 @@ class SQLiteTrainingStore:
                 format=row["format"],
                 licence=row["licence"],
                 source=row["source"],
+                rights_confirmed_at=(
+                    _parse_iso(row["rights_confirmed_at"]) if row["rights_confirmed_at"] else None
+                ),
                 description=row["description"],
                 size_bytes=row["size_bytes"],
                 content_sha256=row["content_sha256"],

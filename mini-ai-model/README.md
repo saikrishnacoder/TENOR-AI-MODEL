@@ -68,7 +68,31 @@ Open **Model Manager**, choose an installed model and select **Load**. Wait for
 **Ready for chat** on the dashboard, then open **AI Playground**. The first
 message creates a saved conversation. **Direct stream** runs a single prompt
 without adding it to that conversation. After a server restart, load the
-installed weights again.
+installed weights again, or use the local startup option below.
+
+### Local startup with release checks
+
+After installing the CPU or GPU runtime and the reviewed Qwen2.5 1.5B
+Instruct Q4_K_M weights, start Studio from this directory with the virtual
+environment active.
+
+```powershell
+mie serve --local-studio --port 8000
+```
+
+This mode binds only to `127.0.0.1`, enables token authentication, disables
+cross-origin access and the separate chat service, and verifies the installed
+checkpoint before loading it. To use the reviewed smaller model, set
+`MIE_STARTUP_MODEL=qwen2.5-0.5b-instruct-q4_k_m`. Missing or changed weights
+stop startup. Nothing downloads automatically. Keep one process per registry.
+The hosted dashboard links to Studio on this machine. Its operator account
+and data are separate from Studio's local records.
+
+For a separately provisioned service, `MIE_INFERENCE_API_KEY` opts into
+non-streaming `POST /v1/chat/completions` during normal `mie serve` startup.
+Use a random key of at least 32 printable characters without spaces, distinct
+from the Studio token. This key grants no management access. Never publish
+the Studio port or send the management token to the dashboard.
 
 Studio uses the same origin as its API. Open Studio on the target server to
 switch hosts. In **System Settings**, use **Test connection** to check the

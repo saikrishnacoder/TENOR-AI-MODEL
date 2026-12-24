@@ -53,6 +53,19 @@ guarded by the compatibility check and kept as an optional runtime.
 
 ## Datasets
 
+In production, non-loopback or inference-key mode, record permission for
+the intended training use. Supply the source and licence when uploading.
+Tick the permission box on upload or use **Confirm permission** in Datasets
+after reviewing the file. The API accepts `rights_confirmed=true` on upload.
+For an existing dataset, send `PUT /api/v1/training/datasets/{dataset_id}/rights`
+with `owner_id`, the current `content_sha256` and a boolean `rights_confirmed`.
+Keep the underlying permission and attribution records separately.
+
+Withdrawing confirmation blocks new starts, queued execution, exports and
+archive downloads under this policy. It cannot recall a downloaded archive
+or stop training that is already in progress. Local owner IDs group data
+within a trusted workstation and do not authenticate separate users.
+
 Register with `POST /api/v1/training/datasets` (multipart: `owner_id`, `name`,
 `licence`, `source`, optional `description`, and `file`). Supported formats:
 

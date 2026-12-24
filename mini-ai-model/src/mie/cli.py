@@ -30,6 +30,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", help="Bind address (default: from settings)")
     serve.add_argument("--port", type=int, help="Port (default: from settings)")
     serve.add_argument("--reload", action="store_true", help="Reload on code changes (dev)")
+    serve.add_argument(
+        "--local-studio",
+        action="store_true",
+        help="Serve token-protected Studio on loopback with a verified installed model",
+    )
     serve.add_argument("--log-level", help="Override the configured log level")
 
     doctor = subparsers.add_parser("doctor", help="Check installation, hardware and runtime")
@@ -47,6 +52,31 @@ def build_parser() -> argparse.ArgumentParser:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
+
+    if args.local_studio:
+        from mie.api.app import create_app
+
+        if args.reload or args.host not in (None, "127.0.0.1"):
+            print("Local Studio requires 127.0.0.1 with reload disabled.", file=sys.stderr)
+            return 2
+        settings = Settings(
+            environment="production",
+            host="127.0.0.1",
+            allow_non_local_bind=False,
+            allowed_hosts=["127.0.0.1", "localhost"],
+            cors_origins=[],
+            require_token=True,
+            inference_api_key=None,
+        )
+        if not settings.startup_model:
+            settings.startup_model = "qwen2.5-1.5b-instruct-q4_k_m"
+        uvicorn.run(
+            create_app(settings),
+            host=settings.host,
+            port=args.port or settings.port,
+            log_level=(args.log_level or settings.log_level).lower(),
+        )
+        return 0
 
     settings = get_settings()
     host = args.host or settings.host

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="topbar">
   <div><div class="kicker">Runtime</div><h1>Settings</h1></div>
-  <span class="small muted">read-only: environment variables own these</span>
+  <span class="small muted">Read-only deployment settings</span>
 </div>
 <div class="card">
   <table>
@@ -15,9 +15,14 @@
   </table>
 </div>
 <div class="card">
+  {% if local_only %}
+  <h2 style="font-size:var(--step-2)">Local Studio</h2>
+  <p class="small muted">Use Mini Studio on the computer running the model to manage chat, training and evaluations. The dashboard cannot read its local sessions or change its model.</p>
+  {% else %}
   <h2 style="font-size:var(--step-2)">Backends</h2>
   <p class="small muted">Set <code>AI_DEFAULT_BACKEND</code> to <code>transformers</code> (local weights), <code>ollama</code>, <code>openai_compatible</code> (llama.cpp or vLLM) or <code>scripted</code> (tests only, disabled outside DEBUG).</p>
-  <p class="small muted">GPU servers: same image, set <code>AI_DEFAULT_MODEL</code> to a larger open-weight model and mount the Hugging Face cache.</p>
+  <p class="small muted">Choose a reviewed model and verify the endpoint before enabling production inference.</p>
   <p class="small muted">API tokens: create one with <code>python manage.py drf_create_token &lt;username&gt;</code> and send <code>Authorization: Token …</code>.</p>
+  {% endif %}
 </div>
 {% endblock %}

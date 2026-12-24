@@ -6,7 +6,7 @@
     <div class="kicker">Control room</div>
     <h1>Autonomous operations</h1>
   </div>
-  <div class="small mono">{{ backend }} · {{ model_name }}</div>
+  <div class="small mono">{% if local_only %}Local inference{% else %}{{ backend }}{% endif %} · {{ model_name }}</div>
 </div>
 
 <div class="grid stats">
@@ -21,6 +21,14 @@
 <div class="split" style="margin-top:var(--space-5)">
   <div>
     <div class="card">
+      {% if local_only %}
+      <h2>Chat on your Mini</h2>
+      <p class="muted">The model runs on your Mini. Open Studio on that computer to chat, run tasks or evaluate the model. This dashboard cannot send prompts to it.</p>
+      <a class="btn primary" href="http://127.0.0.1:8000/#/playground" target="_blank" rel="noopener noreferrer">Open local Studio</a>
+      {% elif inference_unavailable %}
+      <h2>Inference unavailable</h2>
+      <p class="muted">Check the configured model, service address and inference key before starting a run.</p>
+      {% else %}
       <h2>Start a run</h2>
       <p class="muted small">The orchestrator plans, delegates to specialist agents, uses sandboxed tools and asks before anything risky.</p>
       <form method="post" action="{% url 'dashboard:run_create' %}" class="stack">
@@ -33,6 +41,7 @@
           <span class="hint">Files land in the run workspace; risky tools pause for your approval.</span>
         </div>
       </form>
+      {% endif %}
     </div>
 
     <div class="card">
@@ -58,7 +67,7 @@
         </table>
       </div>
       {% else %}
-        <p class="muted">No runs yet. Start one above — the first run is the proof the whole loop works.</p>
+        <p class="muted">No dashboard runs yet.{% if local_only %} Local conversations stay in Studio.{% endif %}</p>
       {% endif %}
     </div>
   </div>

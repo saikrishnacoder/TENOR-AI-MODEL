@@ -19,6 +19,13 @@ class Dataset(TimeStampedModel):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
     stats = models.JSONField(default=dict, blank=True)
     jsonl_path = models.CharField(max_length=500, blank=True)
+    source = models.CharField(max_length=500, blank=True)
+    license = models.CharField(max_length=160, blank=True)
+    rights_confirmed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    rights_confirmed_by = models.ForeignKey(
+        "auth.User", null=True, on_delete=models.SET_NULL, related_name="+", editable=False
+    )
+    rights_digest = models.CharField(max_length=64, blank=True, editable=False)
     created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)
 
     class Meta:
@@ -26,6 +33,12 @@ class Dataset(TimeStampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def content_sha256(self) -> str:
+        from .services import training_content
+
+        return training_content(self)[1]
 
 
 class DatasetRecord(TimeStampedModel):

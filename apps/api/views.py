@@ -5,6 +5,7 @@ from django.db import connection
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,6 +13,7 @@ from rest_framework.views import APIView
 from apps.agents.models import Agent, Approval, Artifact, Run, RunEvent, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
+from apps.core.model_policy import MODEL_ERROR, inference_unavailable, model_allowed, policy_enabled, selection_errors, service_errors
 from apps.evaluation.models import EvalRun, EvalSuite, Feedback
 from apps.evaluation.services import run_suite
 from apps.knowledge import services as knowledge
@@ -20,11 +22,11 @@ from apps.memory.models import MemoryItem
 from apps.memory.services import prune, recall, remember
 from apps.registry.models import ModelArtifact, ModelVersion
 from apps.training.models import Dataset, DatasetRecord, TrainingJob
-from apps.training.services import import_jsonl, start_job, export_jsonl
+from apps.training.services import export_jsonl, import_jsonl, set_rights, start_job
 
 from .serializers import (
     AgentSerializer, ApprovalSerializer, ArtifactSerializer, ChunkSerializer, DatasetImportSerializer,
-    DatasetRecordSerializer, DatasetSerializer, DecisionSerializer, DocumentSerializer, EvalRunSerializer,
+    DatasetRecordSerializer, DatasetRightsSerializer, DatasetSerializer, DecisionSerializer, DocumentSerializer, EvalRunSerializer,
     EvalSuiteSerializer, FeedbackSerializer, MemoryCreateSerializer, MemorySerializer, ModelSerializer,
     ModelVersionSerializer, RunCreateSerializer, RunEventSerializer, RunSerializer, StepSerializer,
     TrainingJobCreateSerializer, TrainingJobSerializer,
@@ -45,6 +47,8 @@ class RunViewSet(viewsets.ModelViewSet):
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
         backend = data.get("backend") or settings.AI_DEFAULT_BACKEND
+        if inference_unavailable():
+            return Response({"detail": "Hosted inference is unavailable."}, status=503)
         if backend == "scripted" and not scripted_allowed():
             return Response({"detail": "scripted backend is disabled"}, status=status.HTTP_400_BAD_REQUEST)
         run = Run.objects.create(
@@ -71,6 +75,8 @@ class RunViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def resume(self, request, pk=None):
         run = self.get_object()
+        if inference_unavailable():
+            return Response({"detail": "Hosted inference is unavailable."}, status=503)
         if run.status != Run.Status.AWAITING_APPROVAL:
             return Response({"detail": f"run is {run.status}, not awaiting approval"}, status=status.HTTP_409_CONFLICT)
         resume_run_task.delay(run.pk)
@@ -105,6 +111,8 @@ class ApprovalViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"])
     def decide(self, request, pk=None):
         approval = self.get_object()
+        if inference_unavailable():
+            return Response({"detail": "Hosted inference is unavailable."}, status=503)
         if approval.status != Approval.Status.PENDING:
             return Response({"detail": "approval already decided"}, status=status.HTTP_409_CONFLICT)
         payload = DecisionSerializer(data=request.data)
@@ -203,6 +211,8 @@ class ModelViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def activate(self, request, pk=None, slug=None):
         artifact = self.get_object()
+        if policy_enabled() and not model_allowed(artifact.hf_repo):
+            return Response({"detail": MODEL_ERROR}, status=status.HTTP_403_FORBIDDEN)
         artifact.is_default = True
         artifact.is_active = True
         artifact.save()
@@ -219,8 +229,24 @@ class DatasetViewSet(viewsets.ModelViewSet):
     serializer_class = DatasetSerializer
     permission_classes = [IsAuthenticated]
 
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if request.method in {"PATCH", "PUT", "POST", "DELETE"} and not request.user.is_staff:
+            if obj.created_by_id != request.user.pk and (obj.created_by_id or policy_enabled()):
+                raise PermissionDenied("Only the dataset owner or staff may change this dataset.")
+
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def rights(self, request, pk=None):
+        payload = DatasetRightsSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            dataset = set_rights(self.get_object(), request.user, **payload.validated_data)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(dataset).data)
 
     @action(detail=True, methods=["post"])
     def import_jsonl(self, request, pk=None):
@@ -245,6 +271,8 @@ class DatasetViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def export(self, request, pk=None):
         dataset = self.get_object()
+        if settings.ON_VERCEL:
+            return Response({"detail": "File exports require a persistent worker."}, status=409)
         return Response({"train_jsonl": export_jsonl(dataset)})
 
 
@@ -259,7 +287,7 @@ class TrainingJobViewSet(viewsets.ModelViewSet):
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
         dataset = get_object_or_404(Dataset, pk=data["dataset"])
-        job = TrainingJob.objects.create(
+        job = TrainingJob(
             name=data["name"],
             dataset=dataset,
             method=data["method"],
@@ -268,7 +296,10 @@ class TrainingJobViewSet(viewsets.ModelViewSet):
             hyperparameters=data.get("hyperparameters") or {},
             created_by=request.user,
         )
-        start_job(job, launch=request.data.get("launch", True))
+        try:
+            start_job(job, launch=data["launch"])
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         job.refresh_from_db()
         return Response(self.get_serializer(job).data, status=status.HTTP_201_CREATED)
 
@@ -281,6 +312,8 @@ class EvalSuiteViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def run(self, request, pk=None):
         suite = self.get_object()
+        if inference_unavailable():
+            return Response({"detail": "Hosted inference is unavailable."}, status=503)
         eval_run = run_suite(suite)
         return Response(EvalRunSerializer(eval_run).data, status=status.HTTP_201_CREATED)
 
@@ -324,8 +357,12 @@ class HealthView(APIView):
                 cursor.fetchone()
         except Exception:  # noqa: BLE001
             db_ok = False
+        configured = not selection_errors() and not service_errors()
         return Response({
-            "status": "ok" if db_ok else "degraded",
+            "status": "ok" if db_ok and (configured or settings.AI_LOCAL_ONLY) else "degraded",
+            "local_only": settings.AI_LOCAL_ONLY,
+            "inference_configured": configured,
+            "model_policy_enforced": policy_enabled(),
             "database": "ok" if db_ok else "unreachable",
             "backend": settings.AI_DEFAULT_BACKEND,
             "model": settings.AI_DEFAULT_MODEL,

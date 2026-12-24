@@ -55,6 +55,7 @@ from mie.training.schemas import (
     DatasetList,
     DatasetPreview,
     DatasetRecord,
+    DatasetRightsRequest,
     DatasetStatus,
     FormattedExample,
     HardwareAssessment,
@@ -283,6 +284,7 @@ class TrainingManager:
         licence: str,
         source: str,
         description: str = "",
+        rights_confirmed: bool = False,
     ) -> DatasetRecord:
         owner = _owner(owner_id)
         dataset_name = _name(name)
@@ -326,6 +328,7 @@ class TrainingManager:
             format=parsed.format,
             licence=licence_text,
             source=source_text,
+            rights_confirmed_at=now if rights_confirmed is True else None,
             description=description_text,
             size_bytes=len(content),
             content_sha256=_sha256_bytes(content),
@@ -348,6 +351,32 @@ class TrainingManager:
         if record is None:
             raise TrainingDatasetNotFoundError(
                 f"Dataset '{dataset_id}' was not found", dataset_id=dataset_id
+            )
+        return record
+
+    def set_dataset_rights(self, dataset_id: str, request: DatasetRightsRequest) -> DatasetRecord:
+        record = self.get_dataset(request.owner_id, dataset_id)
+        if request.content_sha256 != record.content_sha256:
+            raise TrainingStateError("Dataset checksum changed. Review the current dataset.")
+        if (
+            request.rights_confirmed
+            and _sha256_bytes(self._dataset_bytes(record)) != record.content_sha256
+        ):
+            raise TrainingStateError("The stored file differs from the registered dataset.")
+        self.store.set_dataset_rights(record, request.rights_confirmed, utc_now())
+        return self.get_dataset(record.owner_id, dataset_id)
+
+    def require_dataset_rights(self, run: TrainingRun) -> DatasetRecord:
+        record = self.get_dataset(run.owner_id, run.dataset_id)
+        if self.settings.enforce_release_policy and (
+            not record.rights_confirmed_at
+            or record.content_sha256 != run.dataset_sha256
+            or record.licence != run.dataset_licence
+            or record.source != run.dataset_source
+        ):
+            raise TrainingStateError(
+                "Confirm permission in Training > Datasets before training or exporting.",
+                dataset_id=record.dataset_id,
             )
         return record
 
@@ -469,6 +498,7 @@ class TrainingManager:
                 "finish before starting another",
                 run_id=run_id,
             )
+        self.require_dataset_rights(run)
         dataset, _parsed = self._require_valid_dataset(owner, run.dataset_id)
         if dataset.content_sha256 != run.dataset_sha256:
             raise TrainingStateError(
@@ -539,6 +569,7 @@ class TrainingManager:
                     run_id=run_id,
                     status=run.status.value,
                 )
+            self.require_dataset_rights(run)
             dataset, parsed = self._require_valid_dataset(owner, run.dataset_id)
             if dataset.content_sha256 != run.dataset_sha256:
                 raise TrainingStateError("Dataset content changed after the run was queued")
@@ -1019,6 +1050,7 @@ class TrainingManager:
                 run_id=run_id,
                 status=run.status.value,
             )
+        dataset = self.require_dataset_rights(run)
         checkpoint = self._checkpoint_or_raise(owner, run_id, checkpoint_step)
         artifact = self._artifact_path(run_id, checkpoint.filename)
         if not artifact.exists():
@@ -1078,6 +1110,9 @@ class TrainingManager:
                 "licence": run.dataset_licence,
                 "source": run.dataset_source,
                 "content_sha256": run.dataset_sha256,
+                "rights_confirmed_at": (
+                    dataset.rights_confirmed_at.isoformat() if dataset.rights_confirmed_at else None
+                ),
             },
             "metrics": run.metrics.model_dump(mode="json") if run.metrics else None,
             "note": (
@@ -1128,7 +1163,9 @@ class TrainingManager:
     # -------------------------------------------------------------------- status
 
     def status(self) -> TrainingStatus:
-        return self.assessor.summary()
+        return self.assessor.summary().model_copy(
+            update={"dataset_rights_required": self.settings.enforce_release_policy}
+        )
 
     def base_models(self) -> list[BaseModelSpec]:
         return list(load_base_models())

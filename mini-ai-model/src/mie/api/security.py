@@ -149,7 +149,7 @@ def apply_security_headers(response: Response, path: str) -> None:
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
-    if path.startswith("/api/"):
+    if path.startswith(("/api/", "/v1/")):
         response.headers.setdefault("Content-Security-Policy", CSP_API)
         response.headers.setdefault("Cache-Control", "no-store")
     elif path in {"/docs", "/redoc"} or path.startswith(("/docs/", "/redoc/")):

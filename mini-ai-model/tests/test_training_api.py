@@ -8,6 +8,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from mie.api.app import create_app
+from tests.conftest import make_settings
+
 OWNER = "alice"
 OTHER = "bob"
 SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "training" / "support_tickets.jsonl"
@@ -151,6 +154,33 @@ def test_dataset_upload_preview_isolation_and_validation_errors(client: TestClie
     )
     assert unsupported.status_code == 422
     assert unsupported.json()["error"]["code"] == "training_dataset_error"
+
+
+def test_production_training_rights_are_bound_to_owner_and_content(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, environment="production")
+    with TestClient(create_app(settings)) as client:
+        dataset = _upload_dataset(client)
+        assert dataset["rights_confirmed_at"] is None
+        ds = dataset["dataset_id"]
+        rights = f"/api/v1/training/datasets/{ds}/rights"
+        grant = dict(
+            owner_id=OWNER, content_sha256=dataset["content_sha256"], rights_confirmed=True
+        )
+        run = client.post("/api/v1/training/runs", json=_tiny_payload(ds)).json()
+        url = f"/api/v1/training/runs/{run['run_id']}"
+        params = {"owner_id": OWNER, "wait": "true"}
+        assert client.post(url + "/start", params=params).status_code == 409
+        assert client.put(rights, json={**grant, "owner_id": OTHER}).status_code == 404
+        assert client.put(rights, json={**grant, "content_sha256": "0" * 64}).status_code == 409
+        assert client.put(rights, json=grant).json()["rights_confirmed_at"]
+        assert client.post(url + "/start", params=params).json()["status"] == "completed"
+        export = client.post(url + "/export", json={"owner_id": OWNER}).json()
+        download = url + "/export/" + export["filename"]
+        assert client.get(download, params=params).status_code == 200
+        revoked = client.put(rights, json={**grant, "rights_confirmed": False})
+        assert revoked.json()["rights_confirmed_at"] is None
+        assert client.post(url + "/export", json={"owner_id": OWNER}).status_code == 409
+        assert client.get(download, params=params).status_code == 409
 
 
 def test_plan_start_inspect_compare_export_and_download(client: TestClient) -> None:

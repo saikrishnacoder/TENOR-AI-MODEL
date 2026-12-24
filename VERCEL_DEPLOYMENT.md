@@ -10,14 +10,26 @@ Vercel's standard Python function limit is 500 MB. Large Functions can raise tha
 - Use the install command from `vercel.json`: `python -m pip install -r requirements-vercel.txt`.
 - Set a persistent, random `DJANGO_SECRET_KEY` separately for each deployed environment. Vercel deployments disable debug pages and use secure cookies. Keep Vercel system environment variables enabled so Django can identify deployment, branch and project URLs.
 - Add any other exact domains to `DJANGO_ALLOWED_HOSTS` as comma-separated hostnames. Set `DJANGO_CSRF_TRUSTED_ORIGINS` only for additional trusted origins that need to submit forms.
-- Configure `DATABASE_URL` with a persistent PostgreSQL database. From a trusted environment pointed at that database, run `python manage.py migrate` and `python manage.py createsuperuser`. The hosted dashboard disables sign-in when no database is configured.
-- For generation, configure an OpenAI-compatible inference service with `AI_DEFAULT_BACKEND=openai_compatible`, `AI_DEFAULT_MODEL`, `AI_OPENAI_COMPAT_URL`, and `AI_OPENAI_COMPAT_KEY`. Keep the model weights on that inference service, not in the Vercel function.
+- Set `DATABASE_URL` to a persistent PostgreSQL runtime login using TLS. The hosted dashboard disables sign-in without a database. Keep production credentials out of previews.
+- Set `AI_LOCAL_ONLY=1` when Mini is on the operator's computer. Leave `AI_OPENAI_COMPAT_URL` and `AI_OPENAI_COMPAT_KEY` unset. The dashboard links to Studio at `http://127.0.0.1:8000/#/playground`. Open it on the computer running Mini. The browser's loopback address always refers to the computer running that browser.
 - Set `AI_EMBEDDING_BACKEND=hashing` unless a separate remote embedding backend is configured. The local Sentence Transformers package is intentionally omitted.
 
-Local model execution and fine-tuning remain available through the full `requirements.txt` on the Mini host. The Vercel deployment is the web/API layer; training jobs and persistent file uploads need external workers and object storage before they can be used reliably in production.
+In local-only mode the dashboard supports sign-in, knowledge, memory, dataset review and configuration validation. It blocks agent execution, approval resumes, evaluations and real training before queuing work. Studio has its own local storage. No chats or datasets sync between the two applications.
+
+## Isolated PostgreSQL setup
+
+For an existing database, dedicate a private schema and separate roles to this app. For example, set `DATABASE_SCHEMA=tenor_ai` and give both roles a search path containing only `tenor_ai`. Django checks the effective schema and search path when it connects. Keep this schema out of public data APIs and revoke access for unrelated roles.
+
+1. From a trusted maintenance environment, run `python manage.py migrate --noinput` with a migration role that owns only this application's objects. Provision a standard active Django operator using `create_user` and a privately generated password. Keep staff and superuser flags off for routine access.
+2. Grant the runtime login schema usage, application data access, sequence usage and the session and authentication permissions it needs. Keep schema creation, role management and account provisioning separate. Disable the migration login after maintenance. Never put its credentials on Vercel.
+3. With the runtime login and production settings, run `python manage.py check_launch`. This checks migrations, an active account, the model policy and the selected service mode. Run it again after maintenance.
+
+## Optional remote inference
+
+Only change modes after provisioning a trusted HTTPS inference service. Set `AI_LOCAL_ONLY=0`, `AI_DEFAULT_BACKEND=openai_compatible`, the exact reviewed `AI_DEFAULT_MODEL`, a base URL ending in `/v1` in `AI_OPENAI_COMPAT_URL`, and a separate inference-only `AI_OPENAI_COMPAT_KEY`. Run `python manage.py check_launch --probe-inference` to send a short test prompt. Never expose Studio, its management token or its local API to the internet. Real hosted training needs an external worker and persistent storage.
 
 After changing Vercel's Root Directory or Install Command in the dashboard, clear any old dashboard override so it does not continue installing `requirements.txt`.
 
 Redeploy after changing environment variables. Check that `/` opens the sign-in page,
 that `/api/health/` reports a working database, and that a test account can sign in.
-The health endpoint checks database connectivity only. Verify model responses separately.
+In local-only mode, expect `local_only=true` and `inference_configured=false` even when the database is healthy. The health endpoint never sends a prompt. Verify replies in [Mini Studio](mini-ai-model/README.md#using-studio).

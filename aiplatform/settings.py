@@ -100,19 +100,26 @@ TEMPLATES = [
 # PostgreSQL is the production database. Without DATABASE_URL the project falls
 # back to SQLite so a laptop can run the whole platform without a server.
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+DATABASE_SCHEMA = os.environ.get("DATABASE_SCHEMA", "").strip()
 if DATABASE_URL:
     import urllib.parse as _urlparse
 
     parsed = _urlparse.urlparse(DATABASE_URL)
+    if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+        raise ImproperlyConfigured("DATABASE_URL must identify a PostgreSQL server.")
+    sslmode = _urlparse.parse_qs(parsed.query).get("sslmode", ["require" if ON_VERCEL else "prefer"])[0]
+    if ON_VERCEL and sslmode not in {"require", "verify-ca", "verify-full"}:
+        raise ImproperlyConfigured("The hosted database requires TLS.")
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": parsed.path.lstrip("/") or "aiplatform",
+            "NAME": _urlparse.unquote(parsed.path.lstrip("/")) or "aiplatform",
             "USER": _urlparse.unquote(parsed.username or ""),
             "PASSWORD": _urlparse.unquote(parsed.password or ""),
             "HOST": parsed.hostname or "localhost",
             "PORT": str(parsed.port or 5432),
-            "CONN_MAX_AGE": 60,
+            "CONN_MAX_AGE": 0 if ON_VERCEL else 60,
+            "OPTIONS": {"sslmode": sslmode, "connect_timeout": 10},
         }
     }
 elif ON_VERCEL:
@@ -178,8 +185,12 @@ CELERY_TASK_SERIALIZER = "json"
 AI_WORKSPACE_ROOT = Path(os.environ.get("AI_WORKSPACE_ROOT", BASE_DIR / "data" / "workspaces"))
 AI_HF_CACHE = Path(os.environ.get("AI_HF_CACHE", BASE_DIR / "data" / "hf"))
 AI_MODEL_DIR = Path(os.environ.get("AI_MODEL_DIR", BASE_DIR / "data" / "models"))
-AI_DEFAULT_BACKEND = os.environ.get("AI_DEFAULT_BACKEND", "transformers")
-AI_DEFAULT_MODEL = os.environ.get("AI_DEFAULT_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+AI_DEFAULT_BACKEND = os.environ.get("AI_DEFAULT_BACKEND", "openai_compatible" if ON_VERCEL else "transformers")
+AI_ENFORCE_MODEL_POLICY = ON_VERCEL or env_bool("AI_ENFORCE_MODEL_POLICY", not DEBUG)
+AI_LOCAL_ONLY = env_bool("AI_LOCAL_ONLY")
+AI_DEFAULT_MODEL = os.environ.get(
+    "AI_DEFAULT_MODEL", "qwen2.5-1.5b-instruct-q4_k_m" if ON_VERCEL else "Qwen/Qwen2.5-0.5B-Instruct"
+)
 AI_MODEL_REVISION = os.environ.get("AI_MODEL_REVISION", "main")
 AI_EMBEDDING_MODEL = os.environ.get("AI_EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
 AI_OLLAMA_URL = os.environ.get("AI_OLLAMA_URL", "http://127.0.0.1:11434")
@@ -190,7 +201,7 @@ AI_HTTP_ALLOWLIST = env_list("AI_HTTP_ALLOWLIST", "pypi.org,huggingface.co,127.0
 AI_SHELL_TIMEOUT = int(os.environ.get("AI_SHELL_TIMEOUT", "60"))
 AI_STEP_MAX_RETRIES = int(os.environ.get("AI_STEP_MAX_RETRIES", "2"))
 AI_MAX_STEPS = int(os.environ.get("AI_MAX_STEPS", "12"))
-AI_EMBEDDING_BACKEND = os.environ.get("AI_EMBEDDING_BACKEND", "auto")  # auto | sentence-transformers | hashing
+AI_EMBEDDING_BACKEND = os.environ.get("AI_EMBEDDING_BACKEND", "hashing" if ON_VERCEL else "auto")
 AI_ALLOW_SCRIPTED = env_bool("AI_ALLOW_SCRIPTED", DEBUG)
 AI_TRAINING_TIMEOUT = int(os.environ.get("AI_TRAINING_TIMEOUT", "7200"))
 

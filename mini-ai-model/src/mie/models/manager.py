@@ -39,6 +39,7 @@ from mie.models.catalog import Catalog, CatalogFile, CatalogModel, catalogue_rec
 from mie.models.downloader import Downloader, part_path, sha256_file
 from mie.models.lifecycle import ModelLifecycle, ModelState
 from mie.models.registry import MODEL_SUFFIXES, ModelRegistry, utc_timestamp
+from mie.models.release import require_reviewed_model
 from mie.models.schemas import (
     AvailabilityCheck,
     AvailabilityResponse,
@@ -501,6 +502,8 @@ class ModelManager:
     ) -> DownloadProgressResponse:
         """Download every catalog file for ``model_id`` (blocking)."""
         entry = self._entry(model_id)
+        if self.settings.enforce_release_policy:
+            require_reviewed_model(entry)
         if not entry.download_available:
             raise ModelDownloadUnavailableError(
                 "the catalog entry has no verified download source",
@@ -585,6 +588,8 @@ class ModelManager:
     def start_download(self, model_id: str) -> DownloadProgressResponse:
         """Start a background download; poll ``download_status`` for progress."""
         entry = self._entry(model_id)
+        if self.settings.enforce_release_policy:
+            require_reviewed_model(entry)
         if not entry.download_available:
             raise ModelDownloadUnavailableError(
                 "the catalog entry has no verified download source",
@@ -664,6 +669,8 @@ class ModelManager:
     # ---- loading ---------------------------------------------------------
     def load(self, model_id: str) -> LoadResponse:
         entry = self._entry(model_id)
+        if self.settings.enforce_release_policy:
+            require_reviewed_model(entry)
         state = self.lifecycle.current(model_id)
         if state not in (ModelState.INSTALLED, ModelState.ERROR):
             raise ModelLifecycleError(
@@ -687,8 +694,15 @@ class ModelManager:
                     model_id=model_id,
                     loaded=self._loaded.model_id,
                 )
-        self.lifecycle.transition(model_id, ModelState.LOADING, detail="checking files")
         path = self._model_path(entry)
+        if self.settings.enforce_release_policy:
+            # Pass the exact checked file, never a directory where a larger
+            # unrelated GGUF could be selected by the runtime.
+            path = self._file_path(entry, entry.files[0])
+            if sha256_file(path) != entry.files[0].sha256:
+                self.lifecycle.transition(model_id, ModelState.ERROR, detail="checksum mismatch")
+                raise ModelIntegrityError("Checkpoint checksum mismatch", model_id=model_id)
+        self.lifecycle.transition(model_id, ModelState.LOADING, detail="checking files")
         size = sum(file.size_bytes for file in entry.files)
         loader_name = LOADER_NAME
         resident = False

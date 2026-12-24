@@ -3,9 +3,9 @@
 {% block content %}
 <div class="topbar">
   <div><div class="kicker">Registry</div><h1>Open-weight models</h1></div>
-  <span class="small mono">default: {{ default_model }}</span>
+  {% if not local_only %}<span class="small mono">Configured model · {{ default_model }}</span>{% endif %}
 </div>
-<p class="muted">Check the publisher’s licence before hosting or distributing a model. Commercial use may require attribution, additional terms or approval. Set <code>AI_DEFAULT_MODEL</code> to change the model served in production.</p>
+<p class="muted">Check the publisher’s licence before hosting or distributing a model. Commercial use may require attribution, additional terms or approval. {% if local_only %}This registry is for reference. Choose the active model in Mini Studio on the model host.{% endif %}</p>
 <div class="card scroll-x">
   <table>
     <thead><tr><th>Model</th><th>Family</th><th>Params</th><th>Licence</th><th>Commercial</th><th>Backend</th><th>Context</th><th>RAM</th><th></th></tr></thead>
@@ -14,7 +14,7 @@
       <tr>
         <td>
           <strong>{{ model.name }}</strong>
-          {% if model.is_default %}<span class="badge approved">default</span>{% endif %}
+          {% if model.is_default and not local_only %}<span class="badge approved">registry default</span>{% endif %}
           {% if model.hf_repo %}<div class="small mono"><a href="https://huggingface.co/{{ model.hf_repo|urlencode }}">{{ model.hf_repo }}</a></div>{% endif %}
           {% if model.notes %}<div class="small muted">{{ model.notes }}</div>{% endif %}
         </td>
@@ -32,7 +32,7 @@
         <td class="mono">{{ model.context_window }}</td>
         <td class="mono">{{ model.ram_gb }} GB</td>
         <td>
-          {% if not model.is_default %}
+          {% if not local_only and not model.is_default and not model.requires_license_review %}
           <form method="post" action="/api/models/{{ model.slug }}/activate/">
             {% csrf_token %}
             <button class="btn small" type="submit" formmethod="post">Mark default</button>

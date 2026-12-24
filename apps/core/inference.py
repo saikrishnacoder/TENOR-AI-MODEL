@@ -1,13 +1,14 @@
 """Wiring between Django settings and the Django-free inference package."""
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
 
 from inference.base import Backend, Embedder, InferenceError
 from inference.registry import InferenceConfig, get_backend, get_embedder, registry
+
+from .model_policy import policy_enabled, selection_errors, service_errors
 
 
 def resolve_local_model(name: str, model_dir: Path | None = None) -> str:
@@ -28,13 +29,23 @@ def resolve_local_model(name: str, model_dir: Path | None = None) -> str:
     return name
 
 
-@lru_cache(maxsize=1)
 def platform_inference_config() -> InferenceConfig:
-    model = resolve_local_model(settings.AI_DEFAULT_MODEL, settings.AI_MODEL_DIR)
+    return config_for()
+
+
+def config_for(backend: str | None = None, model: str | None = None) -> InferenceConfig:
+    errors = selection_errors(backend, model)
+    if errors:
+        raise InferenceError(" ".join(errors.values()))
+    backend = backend or settings.AI_DEFAULT_BACKEND
+    requested = model or settings.AI_DEFAULT_MODEL
+    # An API provider expects its own model ID even when a local checkpoint
+    # happens to have the same name. Never send local paths to a remote backend.
+    model = resolve_local_model(requested, settings.AI_MODEL_DIR) if backend == "transformers" else requested
     embedding = resolve_local_model(settings.AI_EMBEDDING_MODEL, settings.AI_MODEL_DIR)
-    local_weights = model != settings.AI_DEFAULT_MODEL or embedding != settings.AI_EMBEDDING_MODEL
+    local_weights = model != requested or embedding != settings.AI_EMBEDDING_MODEL
     return InferenceConfig(
-        backend=settings.AI_DEFAULT_BACKEND,
+        backend=backend,
         model=model,
         revision=settings.AI_MODEL_REVISION,
         ollama_url=settings.AI_OLLAMA_URL,
@@ -46,22 +57,9 @@ def platform_inference_config() -> InferenceConfig:
     )
 
 
-def config_for(backend: str | None = None, model: str | None = None) -> InferenceConfig:
-    base = platform_inference_config()
-    return InferenceConfig(
-        backend=backend or base.backend,
-        model=resolve_local_model(model, settings.AI_MODEL_DIR) if model else base.model,
-        revision=base.revision,
-        ollama_url=base.ollama_url,
-        openai_compat_url=base.openai_compat_url,
-        openai_compat_key=base.openai_compat_key,
-        hf_cache=base.hf_cache,
-        embedding_model=base.embedding_model,
-        embedding_backend=base.embedding_backend,
-    )
-
-
 def backend_for(backend: str | None = None, model: str | None = None) -> Backend:
+    if (policy_enabled() or settings.AI_LOCAL_ONLY) and (errors := service_errors()):
+        raise InferenceError(" ".join(errors))
     return get_backend(config_for(backend, model))
 
 
@@ -71,7 +69,6 @@ def embedder_for(model: str | None = None) -> Embedder:
 
 def reset_backends() -> None:
     registry().reset()
-    platform_inference_config.cache_clear()
 
 
 __all__ = [

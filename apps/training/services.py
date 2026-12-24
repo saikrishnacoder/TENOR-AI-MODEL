@@ -7,6 +7,7 @@ scratch), so the heavy ML dependencies never load inside the web process.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -14,7 +15,11 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.utils import timezone
+
+from apps.core.model_policy import policy_enabled, training_errors
 
 from .models import Dataset, DatasetRecord, TrainingJob
 
@@ -43,6 +48,8 @@ def normalise_record(row: dict) -> dict | None:
     output = row.get("output") or row.get("response") or row.get("completion") or row.get("answer")
     if isinstance(row.get("messages"), list) and row["messages"]:
         turns = row["messages"]
+        if not all(isinstance(turn, dict) for turn in turns):
+            return None
         user_turns = [t for t in turns if str(t.get("role")) == "user"]
         assistant_turns = [t for t in turns if str(t.get("role")) == "assistant"]
         if user_turns and assistant_turns:
@@ -58,6 +65,7 @@ def normalise_record(row: dict) -> dict | None:
     return {"instruction": instruction, "input": _clean(str(row.get("input", ""))), "output": output}
 
 
+@transaction.atomic
 def import_jsonl(dataset: Dataset, raw: str, *, validation_ratio: float = 0.1) -> PrepReport:
     """Parse JSONL text into DatasetRecord rows with dedupe and a split."""
     accepted: list[dict] = []
@@ -86,6 +94,7 @@ def import_jsonl(dataset: Dataset, raw: str, *, validation_ratio: float = 0.1) -
         seen.add(fingerprint)
         accepted.append(record)
 
+    Dataset.objects.select_for_update().get(pk=dataset.pk)
     dataset.records.all().delete()
     train_count = 0
     validation_count = 0
@@ -118,9 +127,69 @@ def import_jsonl(dataset: Dataset, raw: str, *, validation_ratio: float = 0.1) -
         "validation": validation_count,
     }
     dataset.status = Dataset.Status.READY if accepted else Dataset.Status.DRAFT
-    dataset.jsonl_path = export_jsonl(dataset)
-    dataset.save(update_fields=("stats", "status", "jsonl_path", "updated_at"))
+    dataset.jsonl_path = "" if settings.ON_VERCEL else export_jsonl(dataset)
+    dataset.rights_confirmed_by = dataset.rights_confirmed_at = None
+    dataset.rights_digest = ""
+    dataset.save(update_fields=(
+        "stats", "status", "jsonl_path", "updated_at",
+        "rights_confirmed_at", "rights_confirmed_by", "rights_digest",
+    ))
     return PrepReport(len(accepted), rejected, duplicates, train_count, validation_count)
+
+
+def training_content(dataset: Dataset) -> tuple[bytes, str]:
+    """Return the exact ordered rows that the worker can use for training."""
+    rows = dataset.records.filter(split=DatasetRecord.Split.TRAIN).order_by("pk")
+    content = b"".join(
+        (json.dumps(row, ensure_ascii=False) + "\n").encode()
+        for row in rows.values("instruction", "input", "output").iterator()
+    )
+    return content, hashlib.sha256(content).hexdigest()
+
+
+@transaction.atomic
+def set_rights(dataset: Dataset, user, *, confirmed: bool, content_sha256: str,
+               source: str = "", license: str = "") -> Dataset:
+    dataset = Dataset.objects.select_for_update().get(pk=dataset.pk)
+    if not user.is_staff and dataset.created_by_id != user.pk:
+        raise PermissionDenied("Only the dataset owner or a staff member can review permissions.")
+    content, digest = training_content(dataset)
+    if confirmed:
+        if not content or digest != content_sha256:
+            raise ValueError("Review the current training rows before confirming permission.")
+        if not source.strip() or not license.strip() or len(source) > 500 or len(license) > 160:
+            raise ValueError("Provide the dataset source and licence.")
+        dataset.source, dataset.license = source.strip(), license.strip()
+    dataset.rights_confirmed_at = timezone.now() if confirmed else None
+    dataset.rights_confirmed_by = user if confirmed else None
+    dataset.rights_digest = digest if confirmed else ""
+    dataset.save(update_fields=(
+        "source", "license", "rights_confirmed_at", "rights_confirmed_by", "rights_digest", "updated_at",
+    ))
+    return dataset
+
+
+def reviewed_training_data(job: TrainingJob) -> bytes | None:
+    if job.method == TrainingJob.Method.DRY_RUN:
+        return None
+    if settings.AI_LOCAL_ONLY:
+        raise ValueError("Training runs only in Mini Studio on the model host.")
+    if not policy_enabled():
+        return None
+    if settings.ON_VERCEL and settings.CELERY_TASK_ALWAYS_EAGER:
+        raise ValueError("Configure an external training worker before running jobs on Vercel.")
+    if job.method not in TrainingJob.Method.values:
+        raise ValueError("Unknown training method.")
+    base = None if job.method == TrainingJob.Method.TINY_FROM_SCRATCH else job.base_model_name
+    errors = training_errors(base, job.hyperparameters)
+    if errors:
+        raise ValueError(" ".join(errors.values()))
+    current = Dataset.objects.get(pk=job.dataset_id)
+    content, digest = training_content(current)
+    if not (content and current.rights_confirmed_at and current.rights_confirmed_by_id
+            and current.source and current.license and current.rights_digest == digest):
+        raise ValueError("Confirm training permission for the current dataset before starting.")
+    return content
 
 
 def export_jsonl(dataset: Dataset) -> str:
@@ -158,7 +227,8 @@ def build_training_plan(job: TrainingJob) -> dict:
     command = [
         settings.BASE_DIR / ".venv" / "Scripts" / "python.exe" if (settings.BASE_DIR / ".venv" / "Scripts" / "python.exe").exists() else "python",
         str(Path(settings.BASE_DIR) / script),
-        "--dataset", str(Path(settings.BASE_DIR) / "data" / "datasets" / f"dataset-{job.dataset_id}" / "train.jsonl"),
+        "--dataset", str(job.output_path() / "train.jsonl" if policy_enabled() else
+                         Path(settings.AI_WORKSPACE_ROOT).parent / "datasets" / f"dataset-{job.dataset_id}" / "train.jsonl"),
         "--output-dir", str(job.output_path()),
         "--method", job.method,
     ]
@@ -176,6 +246,9 @@ def build_training_plan(job: TrainingJob) -> dict:
 def start_job(job: TrainingJob, *, launch: bool = True) -> TrainingJob:
     from .tasks import run_training_job
 
+    reviewed_training_data(job)
+    if job.pk is None:
+        job.save()
     job.status = TrainingJob.Status.QUEUED
     job.output_dir = str(job.output_path())
     job.started_at = None

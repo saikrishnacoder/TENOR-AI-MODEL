@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import json
 import subprocess
-from pathlib import Path
 
 from celery import shared_task
 from django.conf import settings
 from django.utils import timezone
 
 from .models import TrainingJob
-from .services import build_training_plan, mark_finished
+from .services import build_training_plan, mark_finished, reviewed_training_data
 
 
 @shared_task(bind=True, max_retries=0)
@@ -19,6 +18,11 @@ def run_training_job(self, job_id: int) -> dict:  # noqa: ARG001
     job.started_at = timezone.now()
     job.save(update_fields=("status", "started_at", "updated_at"))
 
+    try:
+        content = reviewed_training_data(job)
+    except ValueError as exc:
+        mark_finished(job, ok=False, error=str(exc))
+        return {"status": job.status}
     plan = build_training_plan(job)
     job.hyperparameters = plan["parameters"]
     job.save(update_fields=("hyperparameters", "updated_at"))
@@ -31,9 +35,11 @@ def run_training_job(self, job_id: int) -> dict:  # noqa: ARG001
         mark_finished(job, ok=True, metrics={"validated_records": records}, log=json.dumps(plan, indent=2))
         return {"status": job.status}
 
-    output_dir = Path(job.output_dir)
+    output_dir = job.output_path()
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
+        if content is not None:
+            (output_dir / "train.jsonl").write_bytes(content)
         completed = subprocess.run(
             plan["command"],
             cwd=str(settings.BASE_DIR),
@@ -47,6 +53,9 @@ def run_training_job(self, job_id: int) -> dict:  # noqa: ARG001
     except OSError as exc:
         mark_finished(job, ok=False, error=f"could not start training process: {exc}")
         return {"status": job.status}
+    finally:
+        if content is not None:
+            (output_dir / "train.jsonl").unlink(missing_ok=True)
 
     log = (completed.stdout or "")[-30_000:] + (("\n[stderr]\n" + completed.stderr[-10_000:]) if completed.stderr else "")
     metrics_path = output_dir / "metrics.json"

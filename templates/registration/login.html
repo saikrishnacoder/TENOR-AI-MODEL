@@ -5,7 +5,7 @@
 {% if sign_in_unavailable %}
 <p class="card" role="status">Sign-in is unavailable until the site operator connects the account database.</p>
 {% else %}
-<p class="muted">Use the account created by <code>python manage.py createsuperuser</code>.</p>
+<p class="muted">Use your TENOR operator account to access the dashboard.</p>
 <form method="post" class="card stack" style="max-width:420px">
   {% csrf_token %}
   {{ form.as_p }}

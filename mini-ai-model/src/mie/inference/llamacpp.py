@@ -259,7 +259,7 @@ class LlamaCppBackend:
 
     def generate(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, str]],
         options: GenerationOptions,
         *,
         system_prompt: str | None = None,
@@ -270,7 +270,7 @@ class LlamaCppBackend:
             raise InferenceCancelledError(
                 "generation cancelled before it started", model_id=self._model_id
             )
-        messages = self._messages(prompt, system_prompt)
+        messages = prompt if isinstance(prompt, list) else self._messages(prompt, system_prompt)
         started = time.perf_counter()
         try:
             response = llm.create_chat_completion(
@@ -282,7 +282,8 @@ class LlamaCppBackend:
         text = (choice.get("message") or {}).get("content") or ""
         finish = self._finish_reason(choice.get("finish_reason"))
         usage = response.get("usage") or None
-        stats = self._stats(started, started, prompt, text, usage, "tokenizer")
+        prompt_text = "\n".join(item["content"] for item in messages)
+        stats = self._stats(started, started, prompt_text, text, usage, "tokenizer")
         return GenerationResult(
             model_id=self._model_id or "",
             text=text,

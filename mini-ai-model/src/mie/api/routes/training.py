@@ -34,6 +34,7 @@ from mie.training.schemas import (
     DatasetList,
     DatasetPreview,
     DatasetRecord,
+    DatasetRightsRequest,
     HardwareAssessment,
     LogPage,
     RunCreateRequest,
@@ -80,6 +81,7 @@ async def register_dataset(
     source: Annotated[str, Form()],
     file: Annotated[UploadFile, File()],
     description: Annotated[str, Form()] = "",
+    rights_confirmed: Annotated[bool, Form()] = False,
 ) -> DatasetRecord:
     manager = _training(request)
     limit = manager.settings.training_max_dataset_bytes
@@ -92,6 +94,7 @@ async def register_dataset(
         licence=licence,
         source=source,
         description=description,
+        rights_confirmed=rights_confirmed,
     )
 
 
@@ -103,6 +106,13 @@ def list_datasets(request: Request, owner_id: str) -> DatasetList:
 @router.get("/datasets/{dataset_id}", response_model=DatasetRecord)
 def get_dataset(dataset_id: str, request: Request, owner_id: str) -> DatasetRecord:
     return _training(request).get_dataset(owner_id, dataset_id)
+
+
+@router.put("/datasets/{dataset_id}/rights", response_model=DatasetRecord)
+def set_dataset_rights(
+    dataset_id: str, body: DatasetRightsRequest, request: Request
+) -> DatasetRecord:
+    return _training(request).set_dataset_rights(dataset_id, body)
 
 
 @router.post("/datasets/{dataset_id}/validate", response_model=DatasetRecord)
@@ -186,7 +196,7 @@ def export_adapter(run_id: str, body: AdapterExportRequest, request: Request) ->
 @router.get("/runs/{run_id}/export/{filename}")
 def download_export(run_id: str, filename: str, request: Request, owner_id: str) -> FileResponse:
     manager = _training(request)
-    manager.get_run(owner_id, run_id)
+    manager.require_dataset_rights(manager.get_run(owner_id, run_id))
     if not EXPORT_FILENAME.match(filename) or not filename.startswith(f"{run_id}-step-"):
         raise HTTPException(status_code=404, detail="Export not found")
     exports_dir = (Path(manager.root) / "exports").resolve()

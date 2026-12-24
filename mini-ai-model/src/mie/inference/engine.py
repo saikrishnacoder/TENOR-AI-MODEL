@@ -208,7 +208,7 @@ class InferenceEngine(ModelLoader):
 
     def generate(
         self,
-        prompt: str,
+        prompt: str | list[dict[str, str]],
         options: GenerationOptions,
         *,
         system_prompt: str | None = None,

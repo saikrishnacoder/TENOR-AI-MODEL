@@ -6,6 +6,7 @@
 </div>
 <p class="muted">Benchmark cases check exact expected content, citation of retrieved sources (hallucination guard) and latency. A suite marked as a regression gate must pass completely before a model version is promoted.</p>
 
+{% if inference_unavailable %}<p class="card">Hosted evaluations are unavailable. Run evaluations in Mini Studio on the model host.</p>{% endif %}
 <div class="grid two">
   {% for suite in suites %}
     <div class="card">
@@ -17,7 +18,7 @@
       <p class="small">{{ suite.cases.count }} cases</p>
       <form method="post" action="{% url 'dashboard:eval_run' suite.id %}">
         {% csrf_token %}
-        <button class="btn small" type="submit" {% if not suite.cases.count %}disabled{% endif %}>Run suite</button>
+        <button class="btn small" type="submit" {% if inference_unavailable or not suite.cases.count %}disabled{% endif %}>Run suite</button>
       </form>
       {% for run in suite.runs.all|slice:":3" %}
         <div class="small" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">

@@ -20,6 +20,10 @@ jobs:
       - run: python -m build
       - name: Check packaged licences, notices and model sources
         run: python scripts/check_release.py dist
+      - name: Test packaged chat access and dataset permissions
+        run: |
+          python -m pip install dist/*.whl pytest httpx
+          python -m pytest -q tests/test_production_chat.py tests/test_training_api.py
 
   test:
     runs-on: ubuntu-latest

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from mie import APP_NAME, __version__
@@ -158,6 +158,8 @@ class Settings(BaseSettings):
 
     allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
     require_token: bool = False
+    inference_api_key: SecretStr | None = Field(default=None, min_length=32)
+    startup_model: str | None = None
     token_filename: str = "secret.key"
     max_request_bytes: int = Field(default=1_048_576, ge=4096)
 
@@ -169,6 +171,23 @@ class Settings(BaseSettings):
     tasks_db_path: Path | None = None
     tasks_max_steps: int = Field(default=8, ge=1, le=20)
     tasks_max_concurrent: int = Field(default=1, ge=1, le=8)
+
+    @property
+    def enforce_release_policy(self) -> bool:
+        return (
+            self.environment == "production"
+            or self.allow_non_local_bind
+            or self.inference_api_key is not None
+        )
+
+    @model_validator(mode="after")
+    def _guard_service_access(self) -> Settings:
+        if self.inference_api_key is not None:
+            key = self.inference_api_key.get_secret_value()
+            if not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
+                raise ValueError("Use a separate printable API key without spaces")
+            self.require_token = True
+        return self
 
     @field_validator("log_level")
     @classmethod

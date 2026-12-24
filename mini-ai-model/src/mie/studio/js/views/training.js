@@ -241,6 +241,8 @@ function openRegisterDataset() {
         <label for="ds-file">Dataset file (JSONL, JSON, CSV, TXT or Markdown)</label>
         <input class="input" id="ds-file" name="file" type="file" accept=".jsonl,.json,.csv,.txt,.md,.markdown" required>
         <p class="field-hint">Use data you have permission to train on. Keep a copy of the terms and any required credits. MIE stores the text locally and records the licence you enter.</p>
+        <label><input type="checkbox" name="rights_confirmed"> I have permission to use this dataset for the intended training.</label>
+        <p class="field-hint">You can register the file now and confirm permission later in Datasets.</p>
         <p class="field-error" data-error-for="file"></p>
       </div>
       <div class="field">
@@ -268,6 +270,7 @@ function openRegisterDataset() {
       fd.append("owner_id", owner());
       fd.append("name", name);
       fd.append("licence", licence);
+      fd.append("rights_confirmed", String(form.elements.rights_confirmed.checked));
       fd.append("source", source);
       if (form.elements.description.value.trim()) fd.append("description", form.elements.description.value.trim());
       fd.append("file", file);
@@ -431,6 +434,31 @@ function openCreateRun() {
 }
 
 /* ---------- actions ---------- */
+async function reviewDataset(datasetId) {
+  const dataset = state.datasets.find((item) => item.dataset_id === datasetId);
+  if (!dataset) return;
+  const grant = !dataset.rights_confirmed_at;
+  const ok = await confirmAction({
+    title: grant ? "Confirm training permission?" : "Withdraw training permission?",
+    message: grant
+      ? `I have permission to train on “${dataset.name}” from ${dataset.source} under ${dataset.licence}.`
+      : `Remove confirmation for “${dataset.name}”. This does not stop running jobs or recall earlier downloads.`,
+    confirmLabel: grant ? "Confirm permission" : "Withdraw",
+    danger: !grant,
+  });
+  if (!ok || dataset.owner_id !== owner()) return;
+  try {
+    await api(`/api/v1/training/datasets/${encodeURIComponent(datasetId)}/rights`, {
+      method: "PUT",
+      body: { owner_id: dataset.owner_id, content_sha256: dataset.content_sha256, rights_confirmed: grant },
+    });
+    await loadAll({ quiet: true });
+    toast(grant ? "Permission confirmed" : "Permission withdrawn", { tone: "ok" });
+  } catch (err) {
+    toast("Could not update permission", { tone: "error", sub: err.message });
+  }
+}
+
 async function validateDataset(datasetId) {
   try {
     const rec = await api(`/api/v1/training/datasets/${encodeURIComponent(datasetId)}/validate`, {
@@ -588,11 +616,14 @@ function renderDatasetsTab() {
       <td><strong>${esc(d.name)}</strong><br><span class="field-hint">${esc(d.filename)} · ${esc(d.format)} · ${formatBytes(d.size_bytes)}</span></td>
       <td class="num">${esc(String(d.record_count ?? "—"))}</td>
       <td>${pill(d.status || (v.valid ? "valid" : "invalid"), d.status === "valid" || v.valid ? "Valid" : "Invalid")}</td>
-      <td><span class="chip">${esc(d.licence)}</span><br><span class="field-hint">${esc(truncate(d.source || "—", 44))}</span></td>
+      <td><span class="chip">${esc(d.licence)}</span><br><span class="field-hint">${esc(truncate(d.source || "—", 44))}</span><br>
+        <span class="field-hint">${d.rights_confirmed_at ? `Confirmed ${esc(formatDate(d.rights_confirmed_at))}` : "Permission unconfirmed"}</span>
+      </td>
       <td>${esc(formatDate(d.created_at))}</td>
       <td><div class="u-tight-actions">
         <button class="btn btn-sm" type="button" data-action="preview-dataset" data-id="${esc(d.dataset_id)}">${icon("file", "icon-sm")}<span>Preview</span></button>
         <button class="btn btn-sm" type="button" data-action="validate-dataset" data-id="${esc(d.dataset_id)}">${icon("check", "icon-sm")}<span>Validate</span></button>
+        <button class="btn btn-sm" type="button" data-action="dataset-rights" data-id="${esc(d.dataset_id)}">${d.rights_confirmed_at ? "Withdraw permission" : "Confirm permission"}</button>
       </div></td>
     </tr>`;
   }).join("");
@@ -847,6 +878,7 @@ function bind() {
     } else if (action === "register-dataset") openRegisterDataset();
     else if (action === "preview-dataset") openPreview(btn.dataset.id);
     else if (action === "validate-dataset") await validateDataset(btn.dataset.id);
+    else if (action === "dataset-rights") await reviewDataset(btn.dataset.id);
     else if (action === "create-run") openCreateRun();
     else if (action === "select-run") await selectRun(btn.dataset.id);
     else if (action === "run-refresh") await loadRunDetail(state.selectedRunId);

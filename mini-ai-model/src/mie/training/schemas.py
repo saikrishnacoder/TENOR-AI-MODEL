@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 MAX_OWNER_LENGTH = 128
 MAX_NAME_LENGTH = 120
@@ -102,6 +102,7 @@ class DatasetRecord(BaseModel):
     format: DatasetFormat
     licence: str
     source: str
+    rights_confirmed_at: datetime | None = None
     description: str = ""
     size_bytes: int = Field(ge=0)
     content_sha256: str
@@ -110,6 +111,14 @@ class DatasetRecord(BaseModel):
     validation: DatasetValidation
     created_at: datetime
     updated_at: datetime
+
+
+class DatasetRightsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    owner_id: str
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    rights_confirmed: StrictBool
 
 
 class FormattedExample(BaseModel):
@@ -387,6 +396,7 @@ class AdapterExport(BaseModel):
 
 
 class TrainingStatus(BaseModel):
+    dataset_rights_required: bool = False
     base_models: list[BaseModelSpec]
     training_directory: str
     optional_runtime: dict[str, bool]
