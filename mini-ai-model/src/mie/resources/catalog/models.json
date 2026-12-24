@@ -19,7 +19,7 @@
         }
       ],
       "licence_spdx": "Apache-2.0",
-      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/LICENSE",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/LICENSE",
       "source_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF",
       "min_ram_gb": 6.0,
       "min_vram_mb": 0,
@@ -89,7 +89,7 @@
         }
       ],
       "licence_spdx": "Apache-2.0",
-      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/blob/main/LICENSE",
+      "licence_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE",
       "source_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF",
       "min_ram_gb": 3.0,
       "min_vram_mb": 0,

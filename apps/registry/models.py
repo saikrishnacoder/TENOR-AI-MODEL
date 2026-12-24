@@ -9,6 +9,7 @@ class License(models.TextChoices):
     APACHE_2 = "apache-2.0", "Apache 2.0"
     MIT = "mit", "MIT"
     LLAMA_COMMUNITY = "llama3.1-community", "Llama 3.1 Community Licence"
+    LLAMA_32_COMMUNITY = "llama3.2-community", "Llama 3.2 Community Licence"
     GEMMA_TERMS = "gemma-terms", "Gemma Terms of Use"
     DEEPSEEK_MODEL = "deepseek-model-licence", "DeepSeek Model Licence"
     UNKNOWN = "unknown", "Unknown - do not use commercially without review"
@@ -44,6 +45,11 @@ class ModelArtifact(TimeStampedModel):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def requires_license_review(self) -> bool:
+        """Custom terms need review even when a legacy record allows commercial use."""
+        return not self.commercial_use or self.license not in (License.APACHE_2, License.MIT)
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)

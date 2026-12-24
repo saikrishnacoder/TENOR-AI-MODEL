@@ -1044,6 +1044,18 @@ class TrainingManager:
         filename = f"{run_id}-step-{checkpoint.step:05d}.zip"
         target = exports_dir / filename
         temporary = target.with_name(f"{target.name}.tmp-{uuid.uuid4().hex}")
+        # An older run can outlive a catalog entry. Never silently substitute a
+        # different publisher's current terms for the ones recorded at training.
+        base = next(
+            (
+                item
+                for item in load_base_models()
+                if item.model_id == run.base_model_id
+                and item.licence_spdx == run.base_model_licence
+                and item.source_url == run.base_model_source
+            ),
+            None,
+        )
         metadata = {
             "format": "mie-training-adapter-export-v1",
             "run_id": run.run_id,
@@ -1057,6 +1069,7 @@ class TrainingManager:
                 "display_name": run.base_model_name,
                 "licence": run.base_model_licence,
                 "source": run.base_model_source,
+                "licence_url": base.licence_url if base else None,
                 "weights_included": False,
             },
             "dataset": {
@@ -1068,8 +1081,9 @@ class TrainingManager:
             },
             "metrics": run.metrics.model_dump(mode="json") if run.metrics else None,
             "note": (
-                "This archive contains adapter weights only. The original base model "
-                "weights are not modified or redistributed."
+                "This archive excludes the base weights and training dataset. "
+                "The base licence applies to the base model. Dataset terms were supplied "
+                "by the uploader. Review both before publishing the adapter."
             ),
             "exported_at": now.isoformat(),
         }
@@ -1077,6 +1091,9 @@ class TrainingManager:
             with zipfile.ZipFile(
                 temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
             ) as archive:
+                if run.base_model_licence == "Apache-2.0":
+                    licence = Path(__file__).resolve().parents[1] / "studio/assets/LICENSE.txt"
+                    archive.write(licence, "BASE-MODEL-LICENSE.txt")
                 archive.writestr(
                     "metadata.json",
                     json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True),

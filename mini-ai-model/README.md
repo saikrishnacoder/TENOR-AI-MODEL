@@ -157,4 +157,8 @@ docs/
 
 ## Licence
 
-Apache-2.0.
+The Mini engine and Studio code use the [Apache License 2.0](src/mie/studio/assets/LICENSE.txt).
+The [third-party notices](src/mie/studio/assets/third-party-notices.txt) identify
+icon credits, the evaluation sets and the separately downloaded Qwen weights.
+Model and dataset terms apply independently. Review the publisher links in
+Models and Training before using or publishing an adapter.

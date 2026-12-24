@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,13 +7,16 @@ name = "mini-intelligence-engine"
 description = "MIE — a modular, locally executable open-weight AI engine"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = [
+  "src/mie/studio/assets/LICENSE.txt",
+  "src/mie/studio/assets/third-party-notices.txt",
+]
 keywords = ["ai", "llm", "local-inference", "rag", "agents"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: Apache Software License",
   "Operating System :: Microsoft :: Windows",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -58,6 +61,9 @@ path = "src/mie/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mie"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/mie", "README.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

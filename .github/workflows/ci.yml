@@ -6,6 +6,21 @@ on:
   pull_request:
 
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mini-ai-model
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Check packaged licences, notices and model sources
+        run: python scripts/check_release.py dist
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -38,7 +53,7 @@ jobs:
       - name: Tests (SQLite)
         run: >
           python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory
-          apps.training apps.evaluation apps.dashboard
+          apps.training apps.evaluation apps.dashboard apps.registry
           --settings=aiplatform.test_settings
       - name: Migrations and tests (PostgreSQL)
         env:
@@ -47,5 +62,5 @@ jobs:
           python manage.py migrate --noinput
           python manage.py check --database default
           python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory \
-            apps.training apps.evaluation apps.dashboard \
+            apps.training apps.evaluation apps.dashboard apps.registry \
             --settings=aiplatform.test_settings

@@ -294,11 +294,17 @@ def test_checkpoint_export_reload_and_integrity(settings: Settings) -> None:
     assert export.dataset_licence == "MIT"
     assert export.format == "mie-lora-adapter-zip"
     with zipfile.ZipFile(export_path) as archive:
-        assert sorted(archive.namelist()) == ["adapter.json", "metadata.json"]
+        assert set(archive.namelist()) == {
+            "BASE-MODEL-LICENSE.txt",
+            "adapter.json",
+            "metadata.json",
+        }
+        assert b"END OF TERMS AND CONDITIONS" in archive.read("BASE-MODEL-LICENSE.txt")
         metadata = json.loads(archive.read("metadata.json"))
         adapter = json.loads(archive.read("adapter.json"))
     assert metadata["base_model"]["weights_included"] is False
     assert metadata["base_model"]["licence"] == "Apache-2.0"
+    assert metadata["base_model"]["licence_url"] == "https://www.apache.org/licenses/LICENSE-2.0"
     assert metadata["dataset"]["licence"] == "MIT"
     assert metadata["checkpoint_step"] == best.step
     assert adapter["format"] == "mie-lora-adapter-v1"

@@ -1,4 +1,16 @@
 .venv
+.vercel
+.env
+.env.*
+mini-ai-model
+**/*.gguf
+**/*.safetensors
+**/*.ckpt
+**/*.onnx
+**/*.pt
+**/*.pth
+**/*.bin
+**/*.sqlite3
 data
 staticfiles
 __pycache__

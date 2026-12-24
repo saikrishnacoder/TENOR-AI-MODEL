@@ -1,14 +1,21 @@
 # Local environments and developer tooling
 .venv/
 venv/
-mini-ai-model/.venv/
-mini-ai-model/venv/
 .pytest_cache/
-mini-ai-model/.pytest_cache/
+
+# The local engine, sample documents and Studio are released separately.
+mini-ai-model/
 
 # Local databases, model weights, datasets, checkpoints, and user uploads
 data/
-mini-ai-model/data/
+**/*.gguf
+**/*.safetensors
+**/*.ckpt
+**/*.pt
+**/*.pth
+**/*.onnx
+**/*.bin
+**/*.sqlite3
 
 # Local secrets are configured as Vercel environment variables.
 .env
@@ -16,9 +23,6 @@ mini-ai-model/data/
 
 # Test and editor-only files
 tests/
-mini-ai-model/tests/
-mini-ai-model/test_tmp/
-mini-ai-model/.pytest_tmp/
 .mlai/
 **/__pycache__/
 **/*.py[cod]

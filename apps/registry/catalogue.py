@@ -1,8 +1,7 @@
 """Curated catalogue of open-weight models with licence facts.
 
-Licence text changes; each entry records what was verified and where. The seed
-command loads this catalogue, and the UI flags any model that is not cleared
-for commercial use.
+The commercial_use flag identifies standard permissive terms in this catalogue.
+False means review is required, including for conditional commercial use.
 """
 from __future__ import annotations
 
@@ -42,13 +41,13 @@ CATALOGUE = [
         "hf_repo": "meta-llama/Llama-3.2-3B-Instruct",
         "family": "Llama",
         "parameter_count": 3_210_000_000,
-        "license": "llama3.1-community",
+        "license": "llama3.2-community",
         "license_url": "https://www.llama.com/llama3_2/license/",
-        "commercial_use": True,
+        "commercial_use": False,
         "backend": "transformers",
         "context_window": 131072,
         "ram_gb": 8.0,
-        "notes": "Community licence: commercial use allowed under 700M MAU with attribution requirements.",
+        "notes": "Review gated access, acceptable use, Built with Llama attribution, naming and scale conditions before launch.",
     },
     {
         "name": "Mistral 7B Instruct v0.3",
@@ -72,11 +71,11 @@ CATALOGUE = [
         "parameter_count": 2_610_000_000,
         "license": "gemma-terms",
         "license_url": "https://ai.google.dev/gemma/terms",
-        "commercial_use": True,
+        "commercial_use": False,
         "backend": "transformers",
         "context_window": 8192,
         "ram_gb": 6.0,
-        "notes": "Gemma Terms of Use: commercial use permitted, with use restrictions that must be passed on.",
+        "notes": "Review gated access and the Gemma terms. Hosted services must pass on use restrictions and notify users.",
     },
     {
         "name": "DeepSeek-R1-Distill-Qwen 1.5B",
@@ -90,6 +89,6 @@ CATALOGUE = [
         "backend": "transformers",
         "context_window": 32768,
         "ram_gb": 4.0,
-        "notes": "MIT licence on the distilled weights; reasoning traces make it slower but stronger on planning.",
+        "notes": "DeepSeek lists MIT terms for these weights. Review the Apache 2.0 terms of the underlying Qwen model too.",
     },
 ]

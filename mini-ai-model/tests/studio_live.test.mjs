@@ -87,6 +87,15 @@ test("Studio renders ten views and recalls a saved chat through live inference",
   assert.equal(new Set(routes).size, 10);
   for (const name of routes) {
     await open(name);
+    if (name === "models") {
+      const cards = view(name).querySelectorAll(".model-card");
+      assert.ok(cards.length > 0);
+      for (const card of cards) {
+        const terms = card.querySelector('a[href^="https://"][href*="/LICENSE"]');
+        assert.ok(terms && terms.textContent.includes("licence"), "model card links publisher terms");
+        assert.ok(terms.relList.contains("noreferrer"));
+      }
+    }
     const before = requests;
     view(name).querySelector(".view-actions [data-action]:last-child").click();
     await until(() => requests > before && !pending.size, `${name} refresh`);

@@ -130,6 +130,17 @@ class TestFrontendAccessibility:
         assert 'role="status"' in html
         assert 'role="img"' in html
 
+    def test_licence_and_credits_are_public(self, html: str, client: TestClient) -> None:
+        for filename, markers in {
+            "LICENSE.txt": ["Apache License", "END OF TERMS AND CONDITIONS"],
+            "third-party-notices.txt": ["Lucide Icons and Contributors", "Cole Bemis", "Qwen"],
+        }.items():
+            assert f'href="./assets/{filename}"' in html
+            response = client.get(f"/assets/{filename}")
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/plain")
+            assert all(marker in response.text for marker in markers)
+
     def test_studio_modules_are_served(self, html: str, client: TestClient) -> None:
         routes = (
             "dashboard",

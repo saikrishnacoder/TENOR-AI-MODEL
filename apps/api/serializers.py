@@ -128,7 +128,7 @@ class ModelSerializer(serializers.ModelSerializer):
         model = ModelArtifact
         fields = (
             "id", "name", "slug", "hf_repo", "family", "parameter_count", "license", "license_url",
-            "commercial_use", "backend", "quantization", "context_window", "ram_gb", "notes",
+            "commercial_use", "requires_license_review", "backend", "quantization", "context_window", "ram_gb", "notes",
             "is_default", "is_active",
         )
 

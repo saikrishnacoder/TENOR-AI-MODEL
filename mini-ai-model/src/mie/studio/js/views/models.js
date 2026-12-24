@@ -131,11 +131,15 @@ function renderModel(m, snapshot) {
     : "";
   const error = m.error_message || (m.state === "error" ? m.detail : "");
   const source = /^https?:\/\//i.test(m.source_url) ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : "";
+  const terms = /^https:\/\//i.test(m.licence_url)
+    ? `<a href="${esc(m.licence_url)}" target="_blank" rel="noopener noreferrer">${esc(m.licence_spdx)} licence ↗</a>`
+    : esc(m.licence_spdx || "Licence unspecified");
   return `<article class="panel model-card">
     <div class="panel-head">
       <div>
         <h4 class="panel-title">${esc(m.display_name || m.model_id)}</h4>
         <p class="hint">${formatBytes(m.size_bytes)} · ${esc(m.quantization)} · ${formatNumber(m.context_length, 0)} tokens max</p>
+        <p class="hint">${terms} ${source}</p>
       </div>
       ${m.state === "ready" && !(active && snapshot.ready) ? pill("pending", "Check runtime") : pill(m.state)}
     </div>
@@ -146,7 +150,7 @@ function renderModel(m, snapshot) {
       <div class="chips model-actions">${actions.join("")}</div>
       <details data-model-details="${id}">
         <summary class="hint">Model details${m.recommended ? " · Recommended" : ""}</summary>
-        <p class="hint">${id} · ${esc(m.installed_version || m.version)} · ${esc(m.licence_spdx || "Licence unspecified")} ${source}</p>
+        <p class="hint">${id} · ${esc(m.installed_version || m.version)}</p>
         ${m.notes ? `<p class="hint">${esc(m.notes)}</p>` : ""}
         ${m.detail && !error ? `<p class="hint">${esc(m.detail)}</p>` : ""}
       </details>

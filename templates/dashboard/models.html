@@ -5,7 +5,7 @@
   <div><div class="kicker">Registry</div><h1>Open-weight models</h1></div>
   <span class="small mono">default: {{ default_model }}</span>
 </div>
-<p class="muted">Licences are recorded per model; models not cleared for commercial use are flagged. Switching the served model is an environment setting (<code>AI_DEFAULT_MODEL</code>) so the registry never silently changes what production runs.</p>
+<p class="muted">Check the publisher’s licence before hosting or distributing a model. Commercial use may require attribution, additional terms or approval. Set <code>AI_DEFAULT_MODEL</code> to change the model served in production.</p>
 <div class="card scroll-x">
   <table>
     <thead><tr><th>Model</th><th>Family</th><th>Params</th><th>Licence</th><th>Commercial</th><th>Backend</th><th>Context</th><th>RAM</th><th></th></tr></thead>
@@ -15,12 +15,19 @@
         <td>
           <strong>{{ model.name }}</strong>
           {% if model.is_default %}<span class="badge approved">default</span>{% endif %}
-          <div class="small mono muted">{{ model.hf_repo }}</div>
+          {% if model.hf_repo %}<div class="small mono"><a href="https://huggingface.co/{{ model.hf_repo|urlencode }}">{{ model.hf_repo }}</a></div>{% endif %}
+          {% if model.notes %}<div class="small muted">{{ model.notes }}</div>{% endif %}
         </td>
         <td>{{ model.family }}</td>
         <td class="mono">{{ model.params_label }}</td>
-        <td class="mono small">{{ model.license }}</td>
-        <td>{% if model.commercial_use %}<span class="badge succeeded">yes</span>{% else %}<span class="badge failed">review</span>{% endif %}</td>
+        <td class="small">
+          {% if model.license_url|slice:":8" == "https://" %}
+            <a href="{{ model.license_url }}">{{ model.get_license_display }}</a>
+          {% else %}
+            {{ model.get_license_display }}
+          {% endif %}
+        </td>
+        <td>{% if model.requires_license_review %}<span class="badge failed">Review required</span>{% else %}<span class="badge">Standard terms</span>{% endif %}</td>
         <td class="mono small">{{ model.backend }}</td>
         <td class="mono">{{ model.context_window }}</td>
         <td class="mono">{{ model.ram_gb }} GB</td>

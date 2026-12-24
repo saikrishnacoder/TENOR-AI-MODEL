@@ -87,6 +87,14 @@ Artefacts live under the configurable training directory
 The SQLite store defaults to `<data_dir>/training.db` (`MIE_TRAINING_DB_PATH`).
 Only metadata is stored in the database; weights and adapters are files.
 
+## Sharing an adapter
+
+The export keeps the recorded base model and dataset terms, source information
+and dataset checksum in `metadata.json`. An Apache-2.0 base also includes
+`BASE-MODEL-LICENSE.txt`. The uploader supplies the dataset licence. Confirm
+that the rights cover training and the proposed use of the adapter. Include
+any required credits, notices and modification history before redistribution.
+
 ## Comparison
 
 `POST /api/v1/training/compare` accepts up to 20 run ids. Rows are directly

@@ -29,6 +29,7 @@
       <a href="{% url 'dashboard:settings' %}" class="{% if nav == 'settings' %}active{% endif %}">Settings</a>
     </nav>
     <div class="sidebar-foot">
+      <a class="small" href="{% static 'notices/third-party.txt' %}">Third-party notices</a>
       {% if request.user.is_authenticated %}
       <span>Signed in as {{ request.user.username|default:"guest" }}</span>
       <a href="/api/" class="small">REST API</a>

@@ -1,6 +1,6 @@
 # Autonomous Intelligence Platform
 
-An open-source, self-hosted platform for running autonomous AI agents on open-weight language
+A self-hosted platform for running autonomous AI agents on open-weight language
 models. Django is the control plane; model inference, planning, tool execution and memory run in
 plain Python packages that do not import Django, so the same engine runs in a worker, in a test, or
 on a GPU box.
@@ -119,9 +119,17 @@ python scripts/train_lora.py --model Qwen/Qwen2.5-0.5B-Instruct \
   --dataset data/datasets/dataset-1/train.jsonl --dry-run
 ```
 
-Licences differ per model; the registry records the licence and commercial-use flag for every
-entry (see `apps/registry/catalogue.py`). Do not train on or ship a checkpoint whose licence
-forbids it.
+The [model registry](apps/registry/catalogue.py) links to publisher terms. The
+`requires_license_review` field flags conditional or unknown terms. Check the
+licence for the exact checkpoint, including any requirements for hosted use.
+
+## Licensing and release
+
+The [Mini engine and Studio](mini-ai-model/README.md#licence) declare Apache 2.0.
+The root Django project has no separate repository-wide licence grant. Confirm
+ownership and obtain permission before distributing that code to others.
+See [browser asset notices](static/notices/third-party.txt) and the
+[release checklist](RELEASE_RIGHTS.md) for the scope of the review.
 
 ## Container deployment
 

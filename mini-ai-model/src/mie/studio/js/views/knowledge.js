@@ -77,7 +77,7 @@ function renderUploadAndDocs() {
         <div class="field">
           <label for="kb-file">File (PDF, TXT, Markdown, DOCX, CSV)</label>
           <input class="input" id="kb-file" name="file" type="file" accept="${ACCEPT}" required />
-          <p class="field-hint">The file is uploaded to the local MIE server, extracted, cleaned, chunked and embedded for owner <code>${esc(ctxRef.owner())}</code>. Size and format limits are enforced server-side.</p>
+          <p class="field-hint">MIE stores and indexes the file for <code>${esc(ctxRef.owner())}</code>. Search can display passages verbatim. Only upload documents you may use this way.</p>
           <p class="field-error" data-error-for="file"></p>
         </div>
         <div class="composer-actions">

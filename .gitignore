@@ -11,6 +11,13 @@ staticfiles/
 .env.local
 .DS_Store
 *.sqlite3
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.bin
 .pytest_cache/
 .coverage
 htmlcov/

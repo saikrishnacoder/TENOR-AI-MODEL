@@ -240,7 +240,7 @@ function openRegisterDataset() {
       <div class="field">
         <label for="ds-file">Dataset file (JSONL, JSON, CSV, TXT or Markdown)</label>
         <input class="input" id="ds-file" name="file" type="file" accept=".jsonl,.json,.csv,.txt,.md,.markdown" required>
-        <p class="field-hint">Small experimental datasets first. The uploaded text is stored under the MIE training directory.</p>
+        <p class="field-hint">Use data you have permission to train on. Keep a copy of the terms and any required credits. MIE stores the text locally and records the licence you enter.</p>
         <p class="field-error" data-error-for="file"></p>
       </div>
       <div class="field">
@@ -354,6 +354,7 @@ function openCreateRun() {
         <div class="field">
           <label for="run-base">Base model</label>
           <select class="input" id="run-base" name="base_model_id" required>${modelOptions || `<option value="${esc(cfg.base_model_id)}">${esc(cfg.base_model_id)}</option>`}</select>
+          <p class="field-hint" id="run-base-licence"></p>
         </div>
       </div>
       <div class="field">
@@ -369,6 +370,18 @@ function openCreateRun() {
       <div class="form-grid cols-2">${configInputs}</div>
       <p class="field-error" data-error-for="config"></p>
     </div>`,
+    onOpen(form) {
+      const select = form.elements.base_model_id;
+      const hint = form.querySelector("#run-base-licence");
+      const showTerms = () => {
+        const model = models.find((m) => m.model_id === select.value);
+        hint.innerHTML = /^https:\/\//i.test(model?.licence_url)
+          ? `<a href="${esc(model.licence_url)}" target="_blank" rel="noopener noreferrer">Review base model licence ↗</a>`
+          : "Check the model publisher’s terms before training.";
+      };
+      select.addEventListener("change", showTerms);
+      showTerms();
+    },
     onSubmit: async (fd, form) => {
       const name = form.elements.name.value.trim();
       fieldError(form, "name", name ? "" : "Run name is required.");
@@ -688,6 +701,7 @@ function renderRunDetail() {
       ${state.exportResult ? `<div class="u-mt-3 callout ok">${icon("check")}<div>
         <strong>Adapter exported:</strong> <code>${esc(state.exportResult.filename)}</code> · ${esc(formatBytes(state.exportResult.size_bytes))} · SHA-256 <code title="${esc(state.exportResult.sha256)}">${esc(state.exportResult.sha256.slice(0, 16))}…</code>
         <div class="u-mt-1">Base licence ${esc(state.exportResult.base_model_licence || "unknown")} · dataset licence ${esc(state.exportResult.dataset_licence || "unknown")}</div>
+        <p class="field-hint">Before sharing this adapter, check both licences and include any required attribution.</p>
         <div class="u-mt-2"><button class="btn btn-sm" type="button" data-action="download-adapter" data-id="${esc(run.run_id)}" data-filename="${esc(state.exportResult.filename)}">${icon("download", "icon-sm")}<span>Download zip</span></button></div>
       </div></div>` : ""}
     </div>
