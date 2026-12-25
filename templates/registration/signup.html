@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Create operator account{% endblock %}
+{% block content %}
+<h1>Create operator account</h1>
+<p class="muted">Create an account to use the TENOR AI dashboard. Invitations are required because accounts can access the operator workspace.</p>
+{% if signup_closed %}
+  <p class="card" role="status">Account creation is currently closed. Ask the project operator for an invitation.</p>
+{% elif signup_unavailable %}
+  <p class="card" role="status">Account creation is unavailable right now. Please try again later.</p>
+{% elif signup_limited %}
+  <p class="card" role="alert">Too many account creation attempts. Wait five minutes before trying again.</p>
+{% else %}
+  <form method="post" class="card stack" style="max-width:420px">
+    {% csrf_token %}
+    {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+    {{ form.as_p }}
+    <button class="btn primary" type="submit">Create account</button>
+  </form>
+{% endif %}
+<p class="small muted">Already have an account? <a href="{% url 'login' %}">Sign in</a>.</p>
+{% endblock %}

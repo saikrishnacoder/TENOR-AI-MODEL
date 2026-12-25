@@ -14,5 +14,6 @@
   {{ form.as_p }}
   <button class="btn primary" type="submit">Sign in</button>
 </form>
+<p class="small muted">Need an operator account? <a href="{% url 'account_create' %}">Create one with an invitation code</a>.</p>
 {% endif %}
 {% endblock %}

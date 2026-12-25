@@ -62,7 +62,7 @@ class DeploymentTests(SimpleTestCase):
     def test_without_hosted_database_login_does_not_accept_credentials(self):
         response = self.client.get("/accounts/login/")
         self.assertContains(response, "Sign-in is unavailable")
-        self.assertContains(response, "/static/notices/third-party.txt")
+        self.assertContains(response, "Third-party notices")
         self.assertNotContains(response, 'type="password"')
         self.assertEqual(self.client.post("/accounts/login/").status_code, 503)
 

@@ -50,6 +50,11 @@ python manage.py runserver                         # http://127.0.0.1:8000/
 The server loads `data/models/qwen2.5-0.5b-instruct` when present, otherwise downloads the
 checkpoint on first use. Dashboard: `/`. API: `/api/`.
 
+The hosted sign-in page links to `/accounts/create/` for invitation-only operator
+registration. Set `ACCOUNT_SIGNUP_INVITE_CODE` as a secret to enable it; leave it unset
+to keep account creation closed. Every created account can use the operator dashboard,
+so share the invitation only with trusted operators.
+
 With PostgreSQL instead of SQLite:
 
 ```bash
