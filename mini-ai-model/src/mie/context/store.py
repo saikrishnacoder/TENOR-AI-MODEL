@@ -119,6 +119,8 @@ class SessionStore(Protocol):
 
     def add_message(self, message: Message, *, owner_id: str) -> Message: ...
 
+    def add_messages(self, messages: list[Message], *, owner_id: str) -> list[Message]: ...
+
     def list_messages(
         self, session_id: str, owner_id: str, *, after_id: int = 0, limit: int | None = None
     ) -> list[Message]: ...
@@ -328,8 +330,15 @@ class SQLiteSessionStore:
 
     # -------------------------------------------------------------- messages
     def add_message(self, message: Message, *, owner_id: str) -> Message:
-        if message.session_id is None:
-            raise ValueError("message.session_id is required to store a message")
+        return self.add_messages([message], owner_id=owner_id)[0]
+
+    def add_messages(self, messages: list[Message], *, owner_id: str) -> list[Message]:
+        if not messages:
+            return []
+        session_ids = {message.session_id for message in messages}
+        if len(session_ids) != 1 or None in session_ids:
+            raise ValueError("messages must belong to one session")
+        session_id = messages[0].session_id
         self.initialize()
         try:
             with self._lock, self._connect() as conn:
@@ -337,30 +346,37 @@ class SQLiteSessionStore:
                 try:
                     row = conn.execute(
                         "SELECT session_id FROM sessions WHERE session_id = ? AND owner_id = ?",
-                        (message.session_id, owner_id),
+                        (session_id, owner_id),
                     ).fetchone()
                     if row is None:
-                        conn.execute("ROLLBACK")
                         raise ContextStoreError(
                             "the session does not exist for this owner",
-                            session_id=message.session_id,
+                            session_id=session_id,
                         )
-                    cursor = conn.execute(
-                        "INSERT INTO messages (session_id, role, content, tokens, metadata_json, "
-                        "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                        (
-                            message.session_id,
-                            message.role,
-                            message.content,
-                            message.tokens,
-                            _dump_metadata(message.metadata),
-                            _to_iso(message.created_at),
-                        ),
-                    )
+                    saved = []
+                    for message in messages:
+                        cursor = conn.execute(
+                            "INSERT INTO messages (session_id, role, content, "
+                            "tokens, metadata_json, "
+                            "created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                            (
+                                session_id,
+                                message.role,
+                                message.content,
+                                message.tokens,
+                                _dump_metadata(message.metadata),
+                                _to_iso(message.created_at),
+                            ),
+                        )
+                        saved.append(
+                            message.model_copy(
+                                update={"id": int(cursor.lastrowid or 0), "session_id": session_id}
+                            )
+                        )
                     conn.execute(
-                        "UPDATE sessions SET message_count = message_count + 1, updated_at = ? "
+                        "UPDATE sessions SET message_count = message_count + ?, updated_at = ? "
                         "WHERE session_id = ?",
-                        (_to_iso(utc_now()), message.session_id),
+                        (len(messages), _to_iso(utc_now()), session_id),
                     )
                     conn.execute("COMMIT")
                 except Exception:
@@ -368,9 +384,7 @@ class SQLiteSessionStore:
                     raise
         except sqlite3.Error as exc:
             raise ContextStoreError("could not store the message") from exc
-        return message.model_copy(
-            update={"id": int(cursor.lastrowid or 0), "session_id": message.session_id}
-        )
+        return saved
 
     def list_messages(
         self, session_id: str, owner_id: str, *, after_id: int = 0, limit: int | None = None

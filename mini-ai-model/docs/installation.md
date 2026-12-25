@@ -44,6 +44,15 @@ mie serve
 # then open http://127.0.0.1:8000/  (API docs at /docs)
 ```
 
+Run `mie check-local` for a read-only check of the production profile,
+installed checkpoint, local API token, inference backend and persistent
+stores. It prints statuses without exposing local paths, tokens or
+conversation text. For the secured profile use
+`mie serve --local-studio --port 8000`. The launcher reserves a process lock
+and loopback port before opening the model registry or other stores. If
+another process owns this port or data directory, startup fails before
+changing its state.
+
 `mie serve --reload` reloads on code changes; `--host` and `--port` override
 the configured bind address.
 

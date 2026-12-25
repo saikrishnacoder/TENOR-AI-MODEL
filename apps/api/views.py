@@ -256,10 +256,16 @@ class DatasetViewSet(viewsets.ModelViewSet):
         raw = payload.validated_data.get("jsonl") or ""
         upload = request.FILES.get("file")
         if upload is not None:
-            raw = upload.read().decode("utf-8", errors="replace")
+            try:
+                raw = upload.read().decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return Response({"detail": "Upload a UTF-8 JSONL file. No records changed."}, status=400)
         if not raw.strip():
             return Response({"detail": "provide jsonl text or a file"}, status=status.HTTP_400_BAD_REQUEST)
         report = import_jsonl(dataset, raw, validation_ratio=payload.validated_data["validation_ratio"])
+        if not report.accepted:
+            return Response({"detail": "No valid records. The dataset is unchanged.",
+                             "report": report.__dict__}, status=400)
         dataset.refresh_from_db()
         return Response({"report": report.__dict__, "dataset": self.get_serializer(dataset).data})
 

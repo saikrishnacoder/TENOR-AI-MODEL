@@ -43,13 +43,17 @@ def test_local_studio_keeps_the_model_on_loopback(tmp_path: Path, monkeypatch) -
     monkeypatch.setenv("MIE_INFERENCE_API_KEY", KEY)
     monkeypatch.setenv("MIE_STARTUP_MODEL", MODEL)
     serve = Mock()
-    monkeypatch.setattr("uvicorn.run", serve)
+    serve.return_value.started = True
+    monkeypatch.setattr("uvicorn.Server", serve)
     assert main(["serve", "--local-studio", "--host", "0.0.0.0"]) == 2
     assert main(["serve", "--local-studio", "--reload"]) == 2
     serve.assert_not_called()
-    assert main(["serve", "--local-studio"]) == 0
-    settings = serve.call_args.args[0].state.settings
-    assert serve.call_args.kwargs["host"] == settings.host == "127.0.0.1"
+    assert main(["serve", "--local-studio", "--port", "0"]) == 0
+    config = serve.call_args.args[0]
+    settings = config.app.state.settings
+    assert config.host == settings.host == "127.0.0.1"
+    assert not config.proxy_headers and not config.access_log
+    assert config.port > 0
     assert settings.enforce_release_policy and settings.require_token
     assert not settings.allow_non_local_bind and not settings.cors_origins
     assert settings.inference_api_key is None and settings.startup_model == MODEL

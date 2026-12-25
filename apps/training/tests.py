@@ -54,6 +54,13 @@ class DatasetPrepTests(TestCase):
         self.assertEqual(report.accepted, 0)
         self.assertEqual(dataset.status, Dataset.Status.DRAFT)
 
+    def test_dedupe_compares_complete_instruction_input_and_output(self) -> None:
+        dataset = Dataset.objects.create(name="Distinct examples")
+        example = {"instruction": "X" * 4100, "output": "First answer"}
+        rows = [example, {**example, "output": "Second answer"}, {**example, "input": "Other"}, example]
+        report = import_jsonl(dataset, "\n".join(json.dumps(row) for row in rows))
+        self.assertEqual((report.accepted, report.duplicates), (3, 1))
+
 
 class TrainingJobTests(TestCase):
     def make_dataset(self) -> Dataset:

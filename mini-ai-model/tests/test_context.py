@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from mie.context.budget import TokenBudgetManager
@@ -221,6 +223,21 @@ class TestTokenCounting:
 
 # -------------------------------------------------------------- round trips
 class TestConversationTurns:
+    def test_failed_assistant_insert_rolls_back_the_whole_chat_turn(self, sessions, conversations):
+        session = sessions.create_session(OWNER_A)
+        path = sessions.store.path
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "CREATE TRIGGER fail_assistant BEFORE INSERT ON messages "
+                "WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'test'); END"
+            )
+        from mie.core.exceptions import ContextStoreError
+
+        with pytest.raises(ContextStoreError):
+            conversations.send(session.session_id, OWNER_A, "atomic failure prompt")
+        assert conversations.history(session.session_id, OWNER_A) == []
+        assert sessions.get_session(session.session_id, OWNER_A).message_count == 0
+
     def test_send_records_both_turns(self, sessions, conversations, engine):
         session = sessions.create_session(OWNER_A)
         result = conversations.send(session.session_id, OWNER_A, "hello engine")

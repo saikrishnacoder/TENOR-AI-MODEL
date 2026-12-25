@@ -78,13 +78,16 @@ environment active.
 
 ```powershell
 mie serve --local-studio --port 8000
+# Verify files and persistent stores first
+mie check-local
 ```
 
 This mode binds only to `127.0.0.1`, enables token authentication, disables
 cross-origin access and the separate chat service, and verifies the installed
 checkpoint before loading it. To use the reviewed smaller model, set
 `MIE_STARTUP_MODEL=qwen2.5-0.5b-instruct-q4_k_m`. Missing or changed weights
-stop startup. Nothing downloads automatically. Keep one process per registry.
+stop startup. The launcher checks the process lock, port and token before
+opening model state. Nothing downloads automatically. Keep one process per registry.
 The hosted dashboard links to Studio on this machine. Its operator account
 and data are separate from Studio's local records.
 

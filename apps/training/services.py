@@ -70,7 +70,7 @@ def import_jsonl(dataset: Dataset, raw: str, *, validation_ratio: float = 0.1) -
     """Parse JSONL text into DatasetRecord rows with dedupe and a split."""
     accepted: list[dict] = []
     rejected = duplicates = 0
-    seen: set[str] = set()
+    seen: set[tuple[str, str, str]] = set()
     for line in raw.splitlines():
         line = line.strip()
         if not line:
@@ -87,13 +87,16 @@ def import_jsonl(dataset: Dataset, raw: str, *, validation_ratio: float = 0.1) -
         if record is None:
             rejected += 1
             continue
-        fingerprint = (record["instruction"] + "\x1f" + record["output"])[:4000]
+        fingerprint = (record["instruction"], record["input"], record["output"])
         if fingerprint in seen:
             duplicates += 1
             continue
         seen.add(fingerprint)
         accepted.append(record)
 
+    if not accepted:
+        # A failed replacement must leave previous rows, exports and approval intact.
+        return PrepReport(0, rejected, duplicates, 0, 0)
     Dataset.objects.select_for_update().get(pk=dataset.pk)
     dataset.records.all().delete()
     train_count = 0

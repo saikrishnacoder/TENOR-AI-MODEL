@@ -3,7 +3,6 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView
 from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -22,17 +21,6 @@ from apps.memory.services import prune, recall
 from apps.registry.models import ModelArtifact
 from apps.training.models import Dataset, TrainingJob
 from apps.training.services import import_jsonl, set_rights, start_job
-
-
-def sign_in(request: HttpRequest) -> HttpResponse:
-    if settings.ON_VERCEL and not settings.DATABASE_URL:
-        return render(
-            request,
-            "registration/login.html",
-            {"sign_in_unavailable": True},
-            status=503 if request.method == "POST" else 200,
-        )
-    return LoginView.as_view()(request)
 
 
 @login_required
@@ -240,19 +228,26 @@ def dataset_create(request: HttpRequest) -> HttpResponse:
     if len(name) > 150:
         messages.error(request, "Use a dataset name of 150 characters or fewer.")
         return redirect("dashboard:training")
+    raw = request.POST.get("jsonl", "")
+    upload = request.FILES.get("file")
+    if upload is not None:
+        try:
+            raw = upload.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            messages.error(request, "Upload a UTF-8 JSONL file. No dataset was created.")
+            return redirect("dashboard:training")
     dataset, created = Dataset.objects.get_or_create(
         name=name, defaults={"description": request.POST.get("description", ""), "created_by": request.user},
     )
     if not created:
         messages.error(request, "That dataset name is already in use.")
         return redirect("dashboard:training")
-    raw = request.POST.get("jsonl", "")
-    upload = request.FILES.get("file")
-    if upload is not None:
-        raw = upload.read().decode("utf-8", errors="replace")
     if raw.strip():
         report = import_jsonl(dataset, raw)
-        messages.success(request, f"Imported {report.accepted} records ({report.train} train / {report.validation} validation).")
+        if report.accepted:
+            messages.success(request, f"Imported {report.accepted} records ({report.train} train / {report.validation} validation).")
+        else:
+            messages.error(request, "No valid records. The dataset remains a draft.")
     else:
         messages.info(request, "Dataset created. Paste JSONL or upload a file to add records.")
     return redirect("dashboard:training")

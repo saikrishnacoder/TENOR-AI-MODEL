@@ -214,13 +214,18 @@ class ConversationManager:
         stats: dict[str, Any],
         window: ContextWindow,
     ) -> ChatResult:
-        self.add_user_message(session_id, owner_id, prompt)
-        reply = self.add_assistant_message(
-            session_id,
-            owner_id,
-            text,
-            generation=stats,
+        self.refresh_token_counter()
+        messages = [
+            Message.user(prompt, tokens=self.builder.counter.count(prompt)),
+            Message.assistant(
+                text, tokens=self.builder.counter.count(text), metadata={"generation": stats}
+            ),
+        ]
+        saved = self.sessions.store.add_messages(
+            [message.model_copy(update={"session_id": session_id}) for message in messages],
+            owner_id=owner_id,
         )
+        reply = saved[1]
         return ChatResult(session_id=session_id, reply=reply, context=window)
 
     # ----------------------------------------------------------------- stream

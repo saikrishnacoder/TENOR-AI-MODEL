@@ -7,6 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -125,6 +126,13 @@ class LaunchTests(TestCase):
         granted = self.api.post(rights, claim, format="json")
         self.assertEqual(granted.status_code, 200)
         self.assertEqual(granted.json()["rights_confirmed_by"], self.user.pk)
+        row_ids = list(dataset.records.values_list("pk", flat=True))
+        for body in ({"jsonl": "not a record"}, {"file": SimpleUploadedFile("bad.jsonl", b"\xff")}):
+            self.assertEqual(self.api.post(path + "import_jsonl/", body).status_code, 400)
+            dataset.refresh_from_db()
+            self.assertEqual(list(dataset.records.values_list("pk", flat=True)), row_ids)
+            self.assertEqual(dataset.rights_digest, claim["content_sha256"])
+            self.assertEqual(dataset.rights_confirmed_by_id, self.user.pk)
         for override in ({"base_model_name": "other/base"}, {"hyperparameters": {"base_model": "other"}}):
             denied = self.api.post("/api/training-jobs/", {**job, **override}, format="json")
             self.assertEqual(denied.status_code, 400)
