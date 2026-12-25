@@ -1,7 +1,7 @@
 # Mini Intelligence Engine (MIE)
 
-Local, open-source AI engine for a single developer workstation. MIE runs
-open-weight GGUF models on your own machine through
+Open-source AI engine for local workstations and dedicated inference servers.
+MIE runs open-weight GGUF models through
 [llama.cpp](https://github.com/ggerganov/llama.cpp) (`llama-cpp-python`), with a
 local FastAPI service, a SQLite model registry, a Python SDK and the Mini AI
 Studio dashboard. Inference runs locally; model downloads use the catalog's
@@ -134,6 +134,8 @@ Use a browser for visual checks at desktop and mobile widths.
 
 Detailed guides: [installation](docs/installation.md),
 [inference](docs/inference.md) and [development](docs/development.md).
+For an always-on NVIDIA GPU deployment, see the repository's
+[RunPod deployment guide](../RUNPOD_DEPLOYMENT.md).
 
 ## Endpoints (selected)
 

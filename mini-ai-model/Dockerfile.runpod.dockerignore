@@ -1,0 +1,11 @@
+# Keep the RunPod image build context small even though it is built from the
+# repository root. Dockerfile-specific ignore rules override the root rules.
+**
+!mini-ai-model/
+!mini-ai-model/pyproject.toml
+!mini-ai-model/README.md
+!mini-ai-model/src/
+!mini-ai-model/src/**
+!mini-ai-model/deploy/
+!mini-ai-model/deploy/runpod/
+!mini-ai-model/deploy/runpod/entrypoint.sh

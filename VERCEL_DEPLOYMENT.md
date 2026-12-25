@@ -24,9 +24,20 @@ For an existing database, dedicate a private schema and separate roles to this a
 2. Grant the runtime login schema usage, application data access, sequence usage and the session and authentication permissions it needs. Keep schema creation, role management and account provisioning separate. Disable the migration login after maintenance. Never put its credentials on Vercel.
 3. With the runtime login and production settings, run `python manage.py check_launch`. This checks migrations, an active account, the model policy and the selected service mode. Run it again after maintenance.
 
-## Optional remote inference
+## Always-on RunPod inference
 
-Only change modes after provisioning a trusted HTTPS inference service. Set `AI_LOCAL_ONLY=0`, `AI_DEFAULT_BACKEND=openai_compatible`, the exact reviewed `AI_DEFAULT_MODEL`, a base URL ending in `/v1` in `AI_OPENAI_COMPAT_URL`, and a separate inference-only `AI_OPENAI_COMPAT_KEY`. Run `python manage.py check_launch --probe-inference` to send a short test prompt. Never expose Studio, its management token or its local API to the internet. Real hosted training needs an external worker and persistent storage.
+For hosted inference that remains available while the operator's computer is
+off, deploy Mini with the persistent GPU Pod configuration in
+[RUNPOD_DEPLOYMENT.md](RUNPOD_DEPLOYMENT.md). Keep the Vercel dashboard and
+PostgreSQL configuration here; set its remote inference environment only after
+the RunPod HTTPS proxy is healthy and the reviewed model is loaded. Use
+`AI_LOCAL_ONLY=0`, `AI_DEFAULT_BACKEND=openai_compatible`,
+`AI_DEFAULT_MODEL=qwen2.5-1.5b-instruct-q4_k_m`, the exact `/v1` proxy URL in
+`AI_OPENAI_COMPAT_URL`, and the same inference-only key in
+`AI_OPENAI_COMPAT_KEY`. Run `python manage.py check_launch --probe-inference`
+to send a short test prompt. Never expose Studio or its management token to
+Vercel or the public internet. Real hosted training needs an external worker
+and persistent storage.
 
 After changing Vercel's Root Directory or Install Command in the dashboard, clear any old dashboard override so it does not continue installing `requirements.txt`.
 
