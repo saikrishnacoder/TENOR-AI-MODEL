@@ -143,7 +143,33 @@ AUTH_PASSWORD_VALIDATORS = [
 LOGIN_WINDOW_SECONDS = 300
 LOGIN_ACCOUNT_LIMIT = 10
 LOGIN_CLIENT_LIMIT = 50
-ACCOUNT_SIGNUP_INVITE_CODE = os.environ.get("ACCOUNT_SIGNUP_INVITE_CODE", "").strip()
+SIGNUP_ACCOUNT_LIMIT = 5
+SIGNUP_CLIENT_LIMIT = 12
+PASSWORD_RESET_ACCOUNT_LIMIT = 3
+PASSWORD_RESET_CLIENT_LIMIT = 8
+
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend" if ON_VERCEL else "django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "").strip()
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465" if env_bool("EMAIL_USE_SSL", False) else "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+if EMAIL_HOST.lower() == "smtp.gmail.com":
+    EMAIL_HOST_PASSWORD = EMAIL_HOST_PASSWORD.replace(" ", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "TENOR AI <noreply@localhost>").strip()
+EMAIL_RECOVERY_ENABLED = bool(
+    EMAIL_BACKEND.endswith("smtp.EmailBackend")
+    and EMAIL_HOST
+    and EMAIL_HOST_USER
+    and EMAIL_HOST_PASSWORD
+    and DEFAULT_FROM_EMAIL
+)
+PASSWORD_RESET_TIMEOUT = 60 * 60
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"

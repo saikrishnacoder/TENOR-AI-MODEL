@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from django.utils import timezone
-
 import numpy as np
+from django.utils import timezone
 
 from apps.core.inference import embedder_for
 
@@ -54,8 +53,16 @@ def remember(
     )
 
 
-def recall(query: str, *, limit: int = 6, scopes: tuple[str, ...] | None = None) -> list[RecalledMemory]:
+def recall(
+    query: str,
+    *,
+    limit: int = 6,
+    scopes: tuple[str, ...] | None = None,
+    user=None,
+) -> list[RecalledMemory]:
     queryset = MemoryItem.objects.all()
+    if user is not None and getattr(user, "pk", None) and not getattr(user, "is_staff", False):
+        queryset = queryset.filter(user=user)
     if scopes:
         queryset = queryset.filter(scope__in=scopes)
     queryset = queryset.exclude(scope=MemoryItem.Scope.SHORT, expires_at__lt=timezone.now())
@@ -106,15 +113,18 @@ def remember_preference(text: str, *, user=None) -> MemoryItem:
     )
 
 
-def prune(*, short_term_max: int = 200, long_term_max: int = 1000) -> int:
+def prune(*, short_term_max: int = 200, long_term_max: int = 1000, user=None) -> int:
     now = timezone.now()
-    deleted = MemoryItem.objects.filter(scope=MemoryItem.Scope.SHORT, expires_at__lt=now).delete()[0]
+    queryset = MemoryItem.objects.all()
+    if user is not None and getattr(user, "pk", None) and not getattr(user, "is_staff", False):
+        queryset = queryset.filter(user=user)
+    deleted = queryset.filter(scope=MemoryItem.Scope.SHORT, expires_at__lt=now).delete()[0]
     for scope, cap in ((MemoryItem.Scope.SHORT, short_term_max), (MemoryItem.Scope.LONG, long_term_max)):
         ids = list(
-            MemoryItem.objects.filter(scope=scope)
+            queryset.filter(scope=scope)
             .order_by("-importance", "-created_at")
             .values_list("id", flat=True)[cap:]
         )
         if ids:
-            deleted += MemoryItem.objects.filter(id__in=ids).delete()[0]
+            deleted += queryset.filter(id__in=ids).delete()[0]
     return deleted

@@ -50,10 +50,12 @@ python manage.py runserver                         # http://127.0.0.1:8000/
 The server loads `data/models/qwen2.5-0.5b-instruct` when present, otherwise downloads the
 checkpoint on first use. Dashboard: `/`. API: `/api/`.
 
-The hosted sign-in page links to `/accounts/create/` for invitation-only operator
-registration. Set `ACCOUNT_SIGNUP_INVITE_CODE` as a secret to enable it; leave it unset
-to keep account creation closed. Every created account can use the operator dashboard,
-so share the invitation only with trusted operators.
+The sign-in page links to `/accounts/create/` for public account creation. Accounts
+require a unique username, email address, and password. Each account sees its own runs,
+documents, memories, and training data; model catalogs are shared. Model management and
+evaluations are reserved for staff.
+Configure SMTP with `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
+`EMAIL_USE_SSL` or `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` to enable password recovery.
 
 With PostgreSQL instead of SQLite:
 

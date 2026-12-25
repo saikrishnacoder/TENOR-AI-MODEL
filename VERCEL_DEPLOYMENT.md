@@ -11,6 +11,9 @@ Vercel's standard Python function limit is 500 MB. Large Functions can raise tha
 - Set a persistent, random `DJANGO_SECRET_KEY` separately for each deployed environment. Vercel deployments disable debug pages and use secure cookies. Keep Vercel system environment variables enabled so Django can identify deployment, branch and project URLs.
 - Add any other exact domains to `DJANGO_ALLOWED_HOSTS` as comma-separated hostnames. Set `DJANGO_CSRF_TRUSTED_ORIGINS` only for additional trusted origins that need to submit forms.
 - Set `DATABASE_URL` to a persistent PostgreSQL runtime login using TLS. The hosted dashboard disables sign-in without a database. Keep production credentials out of previews.
+- Keep the production deployment public in Vercel's Deployment Protection settings. Django still protects the dashboard, API and admin with account authentication.
+- Public registration is available at `/accounts/create/`; each account must provide a unique username, email address and password. Regular accounts see only their own runs, knowledge, memory and training data. Model catalogs are shared; model management and evaluations stay staff-only.
+- Password recovery uses Gmail SMTP. Production has `EMAIL_HOST=smtp.gmail.com`, port `465`, implicit TLS, and the connected Gmail address as sender. Set `EMAIL_HOST_PASSWORD` as a Vercel Production secret to the Google App Password. Recovery stays visibly unavailable until this secret is present. Reset links expire after one hour and reset requests are rate-limited.
 - Set `AI_LOCAL_ONLY=1` when Mini is on the operator's computer. Leave `AI_OPENAI_COMPAT_URL` and `AI_OPENAI_COMPAT_KEY` unset. The dashboard links to Studio at `http://127.0.0.1:8000/#/playground`. Open it on the computer running Mini. The browser's loopback address always refers to the computer running that browser.
 - Set `AI_EMBEDDING_BACKEND=hashing` unless a separate remote embedding backend is configured. The local Sentence Transformers package is intentionally omitted.
 
@@ -20,7 +23,7 @@ In local-only mode the dashboard supports sign-in, knowledge, memory, dataset re
 
 For an existing database, dedicate a private schema and separate roles to this app. For example, set `DATABASE_SCHEMA=tenor_ai` and give both roles a search path containing only `tenor_ai`. Django checks the effective schema and search path when it connects. Keep this schema out of public data APIs and revoke access for unrelated roles.
 
-1. From a trusted maintenance environment, run `python manage.py migrate --noinput` with a migration role that owns only this application's objects. Provision a standard active Django operator using `create_user` and a privately generated password. Keep staff and superuser flags off for routine access.
+1. From a trusted maintenance environment, run `python manage.py migrate --noinput` with a migration role that owns only this application's objects. Public accounts are created at `/accounts/create/`; reserve staff and superuser flags for trusted maintenance operators.
 2. Grant the runtime login schema usage, application data access, sequence usage and the session and authentication permissions it needs. Keep schema creation, role management and account provisioning separate. Disable the migration login after maintenance. Never put its credentials on Vercel.
 3. With the runtime login and production settings, run `python manage.py check_launch`. This checks migrations, an active account, the model policy and the selected service mode. Run it again after maintenance.
 

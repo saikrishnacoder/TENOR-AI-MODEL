@@ -108,8 +108,16 @@ def _keyword_score(query: str, content: str) -> float:
     return hits / len(query_terms)
 
 
-def search(query: str, *, top_k: int = 5, document_id: int | None = None) -> list[RetrievedChunk]:
+def search(
+    query: str,
+    *,
+    top_k: int = 5,
+    document_id: int | None = None,
+    user=None,
+) -> list[RetrievedChunk]:
     chunks = Chunk.objects.select_related("document").all()
+    if user is not None and getattr(user, "pk", None) and not getattr(user, "is_staff", False):
+        chunks = chunks.filter(document__created_by=user)
     if document_id is not None:
         chunks = chunks.filter(document_id=document_id)
     chunks = list(chunks[:5000])  # bounded scan; pgvector replaces this at scale

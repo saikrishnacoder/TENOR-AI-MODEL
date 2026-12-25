@@ -78,13 +78,13 @@ class DashboardTests(TestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user(username="operator", password="s3cret-pass-123")
         self.client.force_login(self.user)
-        Run.objects.create(objective="Prepare a short report", backend="scripted", model="scripted")
+        Run.objects.create(objective="Prepare a short report", backend="scripted", model="scripted", created_by=self.user)
         Dataset.objects.create(name="smoke-dataset")
         EvalSuite.objects.create(name="smoke-suite")
         ModelArtifact.objects.create(name="Smoke model", slug="smoke-model", parameter_count=500_000_000)
 
     def test_all_pages_render(self) -> None:
-        for url in ["/", "/runs/", "/agents/", "/models/", "/knowledge/", "/memory/", "/training/", "/evals/", "/settings/"]:
+        for url in ["/", "/runs/", "/agents/", "/models/", "/knowledge/", "/memory/", "/training/", "/settings/"]:
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, f"{url} returned {response.status_code}")
 
@@ -100,3 +100,6 @@ class DashboardTests(TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response["Location"])
+
+    def test_regular_account_cannot_open_operator_evaluations(self) -> None:
+        self.assertEqual(self.client.get("/evals/").status_code, 302)

@@ -89,7 +89,7 @@ class ApiTests(TestCase):
         self.assertTrue(found.json())
 
     def test_dataset_import_and_dry_run_job(self) -> None:
-        dataset = Dataset.objects.create(name="api-dataset")
+        dataset = Dataset.objects.create(name="api-dataset", created_by=self.user)
         payload = "\n".join(json.dumps(row) for row in [
             {"instruction": "Explain caching", "output": "Caching stores computed results for reuse."},
             {"instruction": "Explain queues", "output": "Queues decouple producers from consumers."},
@@ -136,7 +136,9 @@ class ApiTests(TestCase):
         self.assertEqual((run.workspace_path() / "out.txt").read_text(encoding="utf-8"), "once")
 
     def test_resume_conflicts_when_run_is_not_waiting(self) -> None:
-        run = Run.objects.create(objective="Already finished task", status=Run.Status.SUCCEEDED)
+        run = Run.objects.create(
+            objective="Already finished task", status=Run.Status.SUCCEEDED, created_by=self.user,
+        )
         response = self.client.post(f"/api/runs/{run.pk}/resume/", {}, format="json")
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"], "run is succeeded, not awaiting approval")

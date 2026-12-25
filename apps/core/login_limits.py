@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
 
+from django import forms
 from django.conf import settings
 from django.contrib.auth.forms import UsernameField
 from django.db import DatabaseError, connection, transaction
@@ -18,6 +19,7 @@ from .models import AuditEvent
 
 ACTION = "auth.login_submission"
 SIGNUP_ACTION = "auth.signup_submission"
+PASSWORD_RESET_ACTION = "auth.password_reset_submission"
 PRUNE_BATCH = 100
 
 
@@ -56,7 +58,13 @@ def _reserve(account: str, client: str, action: str = ACTION) -> bool:
         account=Count("pk", filter=Q(target=account)),
         client=Count("pk", filter=Q(payload__client=client)),
     )
-    if counts["account"] > settings.LOGIN_ACCOUNT_LIMIT or counts["client"] > settings.LOGIN_CLIENT_LIMIT:
+    limits = {
+        ACTION: (settings.LOGIN_ACCOUNT_LIMIT, settings.LOGIN_CLIENT_LIMIT),
+        SIGNUP_ACTION: (settings.SIGNUP_ACCOUNT_LIMIT, settings.SIGNUP_CLIENT_LIMIT),
+        PASSWORD_RESET_ACTION: (settings.PASSWORD_RESET_ACCOUNT_LIMIT, settings.PASSWORD_RESET_CLIENT_LIMIT),
+    }
+    account_limit, client_limit = limits[action]
+    if counts["account"] > account_limit or counts["client"] > client_limit:
         transaction.set_rollback(True)
         return False
 
@@ -70,11 +78,18 @@ def _reserve(account: str, client: str, action: str = ACTION) -> bool:
 
 
 def _unavailable(request, action: str = ACTION):
-    is_signup = action == SIGNUP_ACTION
+    template = {
+        ACTION: "registration/login.html",
+        SIGNUP_ACTION: "registration/signup.html",
+        PASSWORD_RESET_ACTION: "registration/password_reset_form.html",
+    }[action]
+    message = {
+        ACTION: "sign_in_unavailable",
+        SIGNUP_ACTION: "signup_unavailable",
+        PASSWORD_RESET_ACTION: "email_unavailable",
+    }[action]
     response = render(
-        request,
-        "registration/signup.html" if is_signup else "registration/login.html",
-        {"signup_unavailable" if is_signup else "sign_in_unavailable": True},
+        request, template, {message: True},
         status=503 if request.method == "POST" else 200,
     )
     add_never_cache_headers(response)
@@ -85,30 +100,48 @@ class LoginLimitMiddleware(MiddlewareMixin):
     """Run after CSRF validation and before any password has been checked."""
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        route_actions = {"login": ACTION, "account_create": SIGNUP_ACTION}
-        action = route_actions.get(request.resolver_match.url_name)
-        if action is None:
+        route_fields = {
+            "login": (ACTION, "username", "password", "username"),
+            "account_create": (SIGNUP_ACTION, "username", "password1", "username"),
+            "password_reset": (PASSWORD_RESET_ACTION, "email", "email", "email"),
+        }
+        route = route_fields.get(request.resolver_match.url_name)
+        if route is None:
             return None
+        action, identity_field, credential_field, identity_type = route
         if settings.ON_VERCEL and not settings.DATABASE_URL:
             return _unavailable(request, action)
         if request.method != "POST":
             return None
         request.sensitive_post_parameters = "__ALL__"
-        # Mirror Django's form normalization, including its length guard.
-        username = UsernameField(max_length=150).to_python(request.POST.get("username"))
-        credential = request.POST.get("password") if action == ACTION else request.POST.get("invite_code")
-        if not username or not credential:
+        raw_identity = request.POST.get(identity_field)
+        identity = (
+            forms.EmailField(max_length=254).to_python(raw_identity)
+            if identity_type == "email"
+            else UsernameField(max_length=150).to_python(raw_identity)
+        )
+        credential = request.POST.get(credential_field)
+        if action == PASSWORD_RESET_ACTION:
+            credential = raw_identity
+        if not identity or not credential:
             return None
-        account = _digest("account", username.casefold())
+        account = _digest("account", identity.casefold())
         client = _digest("client", _client(request))
         try:
             if _reserve(account, client, action):
                 return None
         except DatabaseError:
             return _unavailable(request, action)
-        is_login = action == ACTION
-        template = "registration/login.html" if is_login else "registration/signup.html"
-        context = {"sign_in_limited": True} if is_login else {"signup_limited": True}
+        template = {
+            ACTION: "registration/login.html",
+            SIGNUP_ACTION: "registration/signup.html",
+            PASSWORD_RESET_ACTION: "registration/password_reset_form.html",
+        }[action]
+        context = {
+            ACTION: {"sign_in_limited": True},
+            SIGNUP_ACTION: {"signup_limited": True},
+            PASSWORD_RESET_ACTION: {"email_limited": True},
+        }[action]
         response = render(request, template, context, status=429)
         response["Retry-After"] = str(settings.LOGIN_WINDOW_SECONDS)
         add_never_cache_headers(response)

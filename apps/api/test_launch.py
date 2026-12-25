@@ -47,7 +47,7 @@ class LaunchTests(TestCase):
         )
         path = f"/api/models/{item.slug}/"
         self.assertEqual(self.api.post(path + "activate/").status_code, 403)
-        self.assertEqual(self.api.patch(path, {"is_default": True}, format="json").status_code, 400)
+        self.assertEqual(self.api.patch(path, {"is_default": True}, format="json").status_code, 403)
 
     @override_settings(AI_LOCAL_ONLY=True)
     def test_local_only_never_queues_or_forwards_prompts(self):
@@ -80,7 +80,9 @@ class LaunchTests(TestCase):
     @override_settings(AI_LOCAL_ONLY=True)
     def test_local_only_blocks_pending_work_and_allows_dataset_validation(self):
         self.client.force_login(self.user)
-        run = Run.objects.create(objective="Review a document", status=Run.Status.AWAITING_APPROVAL)
+        run = Run.objects.create(
+            objective="Review a document", status=Run.Status.AWAITING_APPROVAL, created_by=self.user,
+        )
         approval = Approval.objects.create(run=run, reason="Continue?")
         with patch("apps.api.views.resume_run_task.delay") as resume:
             self.assertEqual(self.api.post(f"/api/runs/{run.pk}/resume/").status_code, 503)
@@ -91,7 +93,7 @@ class LaunchTests(TestCase):
         approval.refresh_from_db()
         self.assertEqual(approval.status, Approval.Status.PENDING)
         suite = EvalSuite.objects.create(name="Local checks")
-        self.assertEqual(self.api.post(f"/api/eval-suites/{suite.pk}/run/").status_code, 503)
+        self.assertEqual(self.api.post(f"/api/eval-suites/{suite.pk}/run/").status_code, 403)
         dataset = Dataset.objects.create(name="Examples", created_by=self.user)
         import_jsonl(dataset, json.dumps({"instruction": "Review this.", "output": "Reviewed."}))
         job = {"dataset": dataset.pk, "name": "Local only", "method": "lora"}
@@ -116,10 +118,10 @@ class LaunchTests(TestCase):
         self.assertEqual(self.api.post("/api/training-jobs/", job, format="json").status_code, 400)
         self.assertFalse(TrainingJob.objects.exists())
         self.api.force_authenticate(User.objects.create_user("another"))
-        self.assertEqual(self.api.post(rights, claim, format="json").status_code, 403)
+        self.assertEqual(self.api.post(rights, claim, format="json").status_code, 404)
         path = f"/api/datasets/{dataset.pk}/"
-        self.assertEqual(self.api.post(path + "import_jsonl/", {"jsonl": raw}).status_code, 403)
-        self.assertEqual(self.api.delete(path).status_code, 403)
+        self.assertEqual(self.api.post(path + "import_jsonl/", {"jsonl": raw}).status_code, 404)
+        self.assertEqual(self.api.delete(path).status_code, 404)
         self.api.force_authenticate(self.user)
         stale = {**claim, "content_sha256": "0" * 64}
         self.assertEqual(self.api.post(rights, stale, format="json").status_code, 400)

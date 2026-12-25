@@ -3,7 +3,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import connection
 from django.shortcuts import get_object_or_404
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -13,23 +13,48 @@ from rest_framework.views import APIView
 from apps.agents.models import Agent, Approval, Artifact, Run, RunEvent, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
-from apps.core.model_policy import MODEL_ERROR, inference_unavailable, model_allowed, policy_enabled, selection_errors, service_errors
-from apps.evaluation.models import EvalRun, EvalSuite, Feedback
+from apps.core.model_policy import (
+    MODEL_ERROR,
+    inference_unavailable,
+    model_allowed,
+    policy_enabled,
+    selection_errors,
+    service_errors,
+)
+from apps.evaluation.models import EvalRun, EvalSuite
 from apps.evaluation.services import run_suite
 from apps.knowledge import services as knowledge
 from apps.knowledge.models import Document
 from apps.memory.models import MemoryItem
 from apps.memory.services import prune, recall, remember
-from apps.registry.models import ModelArtifact, ModelVersion
-from apps.training.models import Dataset, DatasetRecord, TrainingJob
+from apps.registry.models import ModelArtifact
+from apps.training.models import Dataset, TrainingJob
 from apps.training.services import export_jsonl, import_jsonl, set_rights, start_job
 
 from .serializers import (
-    AgentSerializer, ApprovalSerializer, ArtifactSerializer, ChunkSerializer, DatasetImportSerializer,
-    DatasetRecordSerializer, DatasetRightsSerializer, DatasetSerializer, DecisionSerializer, DocumentSerializer, EvalRunSerializer,
-    EvalSuiteSerializer, FeedbackSerializer, MemoryCreateSerializer, MemorySerializer, ModelSerializer,
-    ModelVersionSerializer, RunCreateSerializer, RunEventSerializer, RunSerializer, StepSerializer,
-    TrainingJobCreateSerializer, TrainingJobSerializer,
+    AgentSerializer,
+    ApprovalSerializer,
+    ArtifactSerializer,
+    ChunkSerializer,
+    DatasetImportSerializer,
+    DatasetRecordSerializer,
+    DatasetRightsSerializer,
+    DatasetSerializer,
+    DecisionSerializer,
+    DocumentSerializer,
+    EvalRunSerializer,
+    EvalSuiteSerializer,
+    FeedbackSerializer,
+    MemoryCreateSerializer,
+    MemorySerializer,
+    ModelSerializer,
+    ModelVersionSerializer,
+    RunCreateSerializer,
+    RunEventSerializer,
+    RunSerializer,
+    StepSerializer,
+    TrainingJobCreateSerializer,
+    TrainingJobSerializer,
 )
 
 
@@ -67,6 +92,8 @@ class RunViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(created_by=self.request.user)
         status_filter = self.request.query_params.get("status")
         if status_filter:
             queryset = queryset.filter(status=status_filter)
@@ -108,6 +135,10 @@ class ApprovalViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ApprovalSerializer
     permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        return queryset if self.request.user.is_staff else queryset.filter(run__created_by=self.request.user)
+
     @action(detail=True, methods=["post"])
     def decide(self, request, pk=None):
         approval = self.get_object()
@@ -135,6 +166,8 @@ class ArtifactViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(run__created_by=self.request.user)
         run_id = self.request.query_params.get("run")
         return queryset.filter(run_id=run_id) if run_id else queryset
 
@@ -143,6 +176,10 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
     queryset = Document.objects.all()
     serializer_class = DocumentSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        return queryset if self.request.user.is_staff else queryset.filter(created_by=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -161,7 +198,7 @@ class KnowledgeViewSet(viewsets.ModelViewSet):
         query = request.query_params.get("q", "").strip()
         if len(query) < 2:
             return Response({"detail": "query parameter q is required"}, status=status.HTTP_400_BAD_REQUEST)
-        results = knowledge.search(query, top_k=int(request.query_params.get("top_k", 5)))
+        results = knowledge.search(query, top_k=int(request.query_params.get("top_k", 5)), user=request.user)
         return Response([
             {"document_id": r.document_id, "document_title": r.document_title, "index": r.index,
              "content": r.content, "score": r.score}
@@ -183,6 +220,8 @@ class MemoryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         scope = self.request.query_params.get("scope")
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(user=self.request.user)
         return queryset.filter(scope=scope) if scope else queryset
 
     def create(self, request, *args, **kwargs):
@@ -194,12 +233,12 @@ class MemoryViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def search(self, request):
         query = request.query_params.get("q", "").strip()
-        results = recall(query or "*", limit=int(request.query_params.get("limit", 10)))
+        results = recall(query or "*", limit=int(request.query_params.get("limit", 10)), user=request.user)
         return Response([{"content": r.content, "scope": r.scope, "kind": r.kind, "score": r.score} for r in results])
 
     @action(detail=False, methods=["post"])
     def prune(self, request):
-        return Response({"deleted": prune()})
+        return Response({"deleted": prune(user=request.user)})
 
 
 class ModelViewSet(viewsets.ModelViewSet):
@@ -207,6 +246,10 @@ class ModelViewSet(viewsets.ModelViewSet):
     serializer_class = ModelSerializer
     permission_classes = [IsAuthenticated]
     lookup_field = "slug"
+
+    def get_permissions(self):
+        permission_classes = [IsAuthenticated] if self.request.method in permissions.SAFE_METHODS else [permissions.IsAdminUser]
+        return [permission() for permission in permission_classes]
 
     @action(detail=True, methods=["post"])
     def activate(self, request, pk=None, slug=None):
@@ -228,6 +271,10 @@ class DatasetViewSet(viewsets.ModelViewSet):
     queryset = Dataset.objects.all()
     serializer_class = DatasetSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        return queryset if self.request.user.is_staff else queryset.filter(created_by=self.request.user)
 
     def check_object_permissions(self, request, obj):
         super().check_object_permissions(request, obj)
@@ -288,11 +335,16 @@ class TrainingJobViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "head", "options"]
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        return queryset if self.request.user.is_staff else queryset.filter(created_by=self.request.user)
+
     def create(self, request, *args, **kwargs):
         payload = TrainingJobCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
-        dataset = get_object_or_404(Dataset, pk=data["dataset"])
+        datasets = Dataset.objects.all() if request.user.is_staff else Dataset.objects.filter(created_by=request.user)
+        dataset = get_object_or_404(datasets, pk=data["dataset"])
         job = TrainingJob(
             name=data["name"],
             dataset=dataset,
@@ -313,7 +365,7 @@ class TrainingJobViewSet(viewsets.ModelViewSet):
 class EvalSuiteViewSet(viewsets.ModelViewSet):
     queryset = EvalSuite.objects.prefetch_related("cases")
     serializer_class = EvalSuiteSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [permissions.IsAdminUser]
 
     @action(detail=True, methods=["post"])
     def run(self, request, pk=None):
@@ -332,7 +384,7 @@ class EvalSuiteViewSet(viewsets.ModelViewSet):
 class EvalRunViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = EvalRun.objects.select_related("suite").prefetch_related("results")
     serializer_class = EvalRunSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [permissions.IsAdminUser]
 
 
 class AgentViewSet(viewsets.ReadOnlyModelViewSet):
@@ -348,6 +400,8 @@ class StepViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if not self.request.user.is_staff:
+            queryset = queryset.filter(run__created_by=self.request.user)
         run_id = self.request.query_params.get("run")
         return queryset.filter(run_id=run_id) if run_id else queryset
 

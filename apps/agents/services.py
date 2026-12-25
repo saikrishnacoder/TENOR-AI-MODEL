@@ -7,9 +7,9 @@ in another process.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Sequence
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
@@ -17,14 +17,13 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from inference.base import Backend, ChatMessage, Generation
-
-from apps.core.inference import backend_for, embedder_for, platform_inference_config
+from apps.core.inference import backend_for
 from apps.knowledge import services as knowledge
 from apps.memory import services as memory
+from inference.base import Backend, ChatMessage, Generation
 
 from .models import Approval, Artifact, Run, RunEvent, Step, ToolCall
-from .planner import PlanResult, Planner, extract_json, normalise_action
+from .planner import Planner, PlanResult, extract_json, normalise_action
 from .roles import role_for
 from .tools import ASK, ToolContext, ToolError, execute_tool, get_tool, tool_catalogue
 
@@ -82,8 +81,8 @@ def tool_context_for(run: Run, step: Step | None = None) -> ToolContext:
         workspace=workspace,
         timeout=settings.AI_SHELL_TIMEOUT,
         allowlist=set(settings.AI_HTTP_ALLOWLIST) | {"127.0.0.1", "localhost"},
-        search_knowledge=lambda query: knowledge.search(query, top_k=5),
-        recall_memory=lambda query: memory.recall(query, limit=5),
+        search_knowledge=lambda query: knowledge.search(query, top_k=5, user=run.created_by),
+        recall_memory=lambda query: memory.recall(query, limit=5, user=run.created_by),
         record_artifact=record_artifact,
     )
 
@@ -104,10 +103,10 @@ class RunEngine:
 
     def _context(self) -> str:
         parts: list[str] = []
-        hits = knowledge.search(self.run.objective, top_k=4)
+        hits = knowledge.search(self.run.objective, top_k=4, user=self.run.created_by)
         if hits:
             parts.append("Knowledge base context:\n" + knowledge.context_block(hits, max_chars=2500))
-        recalled = memory.recall(self.run.objective, limit=5)
+        recalled = memory.recall(self.run.objective, limit=5, user=self.run.created_by)
         if recalled:
             parts.append("Relevant memory:\n" + "\n".join(f"- {m.content[:300]}" for m in recalled))
         return "\n\n".join(parts)
@@ -199,7 +198,7 @@ class RunEngine:
         return self._complete(run.result)
 
     # ---- one step ---------------------------------------------------------
-    def _run_step(self, step: Step) -> "_StepOutcome":
+    def _run_step(self, step: Step) -> _StepOutcome:
         run = self.run
         role = role_for(step.agent_slug)
         step.status = Step.Status.RUNNING

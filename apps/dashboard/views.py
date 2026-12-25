@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
@@ -25,15 +26,17 @@ from apps.training.services import import_jsonl, set_rights, start_job
 
 @login_required
 def overview(request: HttpRequest) -> HttpResponse:
-    runs = Run.objects.all()
+    runs = Run.objects.all() if request.user.is_staff else Run.objects.filter(created_by=request.user)
+    documents = Document.objects.all() if request.user.is_staff else Document.objects.filter(created_by=request.user)
+    memories = MemoryItem.objects.all() if request.user.is_staff else MemoryItem.objects.filter(user=request.user)
     stats = {
         "total": runs.count(),
         "succeeded": runs.filter(status=Run.Status.SUCCEEDED).count(),
         "failed": runs.filter(status=Run.Status.FAILED).count(),
         "awaiting": runs.filter(status=Run.Status.AWAITING_APPROVAL).count(),
         "tokens": runs.aggregate(total=Sum("prompt_tokens") + Sum("completion_tokens"))["total"] or 0,
-        "documents": Document.objects.count(),
-        "memories": MemoryItem.objects.count(),
+        "documents": documents.count(),
+        "memories": memories.count(),
     }
     success_rate = round(100 * stats["succeeded"] / stats["total"]) if stats["total"] else 0
     return render(
@@ -43,7 +46,10 @@ def overview(request: HttpRequest) -> HttpResponse:
             "stats": stats,
             "success_rate": success_rate,
             "recent_runs": runs[:8],
-            "pending_approvals": Approval.objects.filter(status=Approval.Status.PENDING)[:5],
+            "pending_approvals": Approval.objects.filter(
+                status=Approval.Status.PENDING,
+                **({} if request.user.is_staff else {"run__created_by": request.user}),
+            )[:5],
             "models": ModelArtifact.objects.filter(is_active=True)[:4],
             "backend": settings.AI_DEFAULT_BACKEND,
             "model_name": settings.AI_DEFAULT_MODEL,
@@ -57,7 +63,7 @@ def overview(request: HttpRequest) -> HttpResponse:
 @login_required
 def runs(request: HttpRequest) -> HttpResponse:
     status = request.GET.get("status", "")
-    queryset = Run.objects.all()
+    queryset = Run.objects.all() if request.user.is_staff else Run.objects.filter(created_by=request.user)
     if status:
         queryset = queryset.filter(status=status)
     return render(
@@ -92,7 +98,8 @@ def run_create(request: HttpRequest) -> HttpResponse:
 
 @login_required
 def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
-    run = get_object_or_404(Run, pk=run_id)
+    runs = Run.objects.all() if request.user.is_staff else Run.objects.filter(created_by=request.user)
+    run = get_object_or_404(runs, pk=run_id)
     steps = run.steps.prefetch_related("tool_calls").order_by("index")
     return render(
         request,
@@ -112,7 +119,8 @@ def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
 @login_required
 @require_POST
 def approval_decide(request: HttpRequest, approval_id: int) -> HttpResponse:
-    approval = get_object_or_404(Approval, pk=approval_id)
+    approvals = Approval.objects.all() if request.user.is_staff else Approval.objects.filter(run__created_by=request.user)
+    approval = get_object_or_404(approvals, pk=approval_id)
     if inference_unavailable():
         messages.error(request, "Hosted inference is unavailable.")
         return redirect("dashboard:run_detail", run_id=approval.run_id)
@@ -128,11 +136,12 @@ def approval_decide(request: HttpRequest, approval_id: int) -> HttpResponse:
 
 @login_required
 def agents(request: HttpRequest) -> HttpResponse:
+    steps = Step.objects.all() if request.user.is_staff else Step.objects.filter(run__created_by=request.user)
     return render(
         request,
         "dashboard/agents.html",
         {"agents": Agent.objects.all(), "nav": "agents", "runs_by_agent": dict(
-            Step.objects.values_list("agent_slug").annotate(total=Count("id"))
+            steps.values_list("agent_slug").annotate(total=Count("id"))
         )},
     )
 
@@ -150,11 +159,12 @@ def models(request: HttpRequest) -> HttpResponse:
 @login_required
 def knowledge_page(request: HttpRequest) -> HttpResponse:
     query = request.GET.get("q", "").strip()
-    results = knowledge.search(query, top_k=6) if len(query) > 1 else []
+    results = knowledge.search(query, top_k=6, user=request.user) if len(query) > 1 else []
+    documents = Document.objects.all() if request.user.is_staff else Document.objects.filter(created_by=request.user)
     return render(
         request,
         "dashboard/knowledge.html",
-        {"documents": Document.objects.all()[:50], "query": query, "results": results, "nav": "knowledge"},
+        {"documents": documents[:50], "query": query, "results": results, "nav": "knowledge"},
     )
 
 
@@ -176,11 +186,11 @@ def knowledge_add(request: HttpRequest) -> HttpResponse:
 @login_required
 def memory_page(request: HttpRequest) -> HttpResponse:
     scope = request.GET.get("scope", "")
-    queryset = MemoryItem.objects.all()
+    queryset = MemoryItem.objects.all() if request.user.is_staff else MemoryItem.objects.filter(user=request.user)
     if scope:
         queryset = queryset.filter(scope=scope)
     query = request.GET.get("q", "").strip()
-    recalled = recall(query) if len(query) > 1 else []
+    recalled = recall(query, user=request.user) if len(query) > 1 else []
     return render(
         request,
         "dashboard/memory.html",
@@ -198,15 +208,17 @@ def memory_page(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def memory_prune(request: HttpRequest) -> HttpResponse:
-    deleted = prune()
+    deleted = prune(user=request.user)
     messages.success(request, f"Pruned {deleted} memory rows.")
     return redirect("dashboard:memory")
 
 
 @login_required
 def training_page(request: HttpRequest) -> HttpResponse:
-    datasets = Dataset.objects.all()
-    jobs = TrainingJob.objects.select_related("dataset")[:25]
+    datasets = Dataset.objects.all() if request.user.is_staff else Dataset.objects.filter(created_by=request.user)
+    jobs = TrainingJob.objects.select_related("dataset")
+    if not request.user.is_staff:
+        jobs = jobs.filter(created_by=request.user)
     validation_only = settings.AI_LOCAL_ONLY or (settings.ON_VERCEL and settings.CELERY_TASK_ALWAYS_EAGER)
     methods = TrainingJob.Method.choices
     if validation_only:
@@ -256,7 +268,8 @@ def dataset_create(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def dataset_rights(request: HttpRequest, dataset_id: int) -> HttpResponse:
-    dataset = get_object_or_404(Dataset, pk=dataset_id)
+    datasets = Dataset.objects.all() if request.user.is_staff else Dataset.objects.filter(created_by=request.user)
+    dataset = get_object_or_404(datasets, pk=dataset_id)
     try:
         confirmed = request.POST.get("confirmed") == "yes"
         set_rights(
@@ -273,7 +286,8 @@ def dataset_rights(request: HttpRequest, dataset_id: int) -> HttpResponse:
 @login_required
 @require_POST
 def training_create(request: HttpRequest) -> HttpResponse:
-    dataset = get_object_or_404(Dataset, pk=request.POST.get("dataset"))
+    datasets = Dataset.objects.all() if request.user.is_staff else Dataset.objects.filter(created_by=request.user)
+    dataset = get_object_or_404(datasets, pk=request.POST.get("dataset"))
     method = request.POST.get("method", TrainingJob.Method.DRY_RUN)
     job = TrainingJob(
         name=request.POST.get("name", f"{dataset.name} {method}")[:150],
@@ -296,6 +310,7 @@ def training_create(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
+@staff_member_required(login_url="/accounts/login/")
 def eval_page(request: HttpRequest) -> HttpResponse:
     suites = EvalSuite.objects.prefetch_related("cases", "runs")
     return render(
@@ -307,6 +322,7 @@ def eval_page(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
+@staff_member_required(login_url="/accounts/login/")
 @require_POST
 def eval_run(request: HttpRequest, suite_id: int) -> HttpResponse:
     if inference_unavailable():
