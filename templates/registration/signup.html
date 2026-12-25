@@ -5,12 +5,15 @@
 <p class="muted">Create an account to use TENOR AI. Use an email address you can access so you can reset your password later.</p>
 {% if signup_unavailable %}
   <p class="card" role="status">Account creation is unavailable right now. Please try again later.</p>
+{% elif signup_email_unavailable %}
+  <p class="card" role="alert">Signup needs a configured email service so we can verify your address. Please try again later.</p>
+{% elif signup_email_failed %}
+  <p class="card" role="alert">We could not send the verification email. Your account is not active. <a href="{% url 'verification_resend' %}">Try sending the email again</a>.</p>
 {% elif signup_limited %}
   <p class="card" role="alert">Too many account creation attempts. Wait five minutes before trying again.</p>
 {% else %}
   <form method="post" class="card stack" style="max-width:420px">
     {% csrf_token %}
-    {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
     {{ form.as_p }}
     <button class="btn primary" type="submit">Create account</button>
   </form>

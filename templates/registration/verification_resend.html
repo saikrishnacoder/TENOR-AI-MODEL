@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Verify your email{% endblock %}
+{% block content %}
+<h1>Verify your email address</h1>
+{% if email_unavailable %}
+  <p class="card" role="alert">Email delivery is unavailable right now. Please try again later.</p>
+{% elif verification_sent %}
+  <p class="card" role="status">If an unverified account uses that address, we sent a verification link.</p>
+{% else %}
+  <p class="muted">Enter your account email and we’ll send a verification link if it needs one.</p>
+  <form method="post" class="card stack" style="max-width:420px">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn primary" type="submit">Send verification link</button>
+  </form>
+{% endif %}
+<p class="small muted"><a href="{% url 'login' %}">Back to sign in</a></p>
+{% endblock %}

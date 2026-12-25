@@ -103,6 +103,7 @@ class LoginLimitMiddleware(MiddlewareMixin):
         route_fields = {
             "login": (ACTION, "username", "password", "username"),
             "account_create": (SIGNUP_ACTION, "username", "password1", "username"),
+            "verification_resend": (SIGNUP_ACTION, "email", "email", "email"),
             "password_reset": (PASSWORD_RESET_ACTION, "email", "email", "email"),
         }
         route = route_fields.get(request.resolver_match.url_name)
@@ -115,11 +116,14 @@ class LoginLimitMiddleware(MiddlewareMixin):
             return None
         request.sensitive_post_parameters = "__ALL__"
         raw_identity = request.POST.get(identity_field)
-        identity = (
-            forms.EmailField(max_length=254).to_python(raw_identity)
-            if identity_type == "email"
-            else UsernameField(max_length=150).to_python(raw_identity)
-        )
+        try:
+            identity = (
+                forms.EmailField(max_length=254).to_python(raw_identity)
+                if identity_type == "email"
+                else UsernameField(max_length=150).to_python(raw_identity)
+            )
+        except forms.ValidationError:
+            return None
         credential = request.POST.get(credential_field)
         if action == PASSWORD_RESET_ACTION:
             credential = raw_identity

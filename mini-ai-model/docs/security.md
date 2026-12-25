@@ -37,7 +37,7 @@ threat model, the controls that implement it, and the risks that remain.
 
 | Entry point | Spoofing | Tampering | Repudiation | Information disclosure | Denial of service | Elevation of privilege |
 |---|---|---|---|---|---|---|
-| HTTP middleware | `Host` allowlist (DNS rebinding); `Origin` + `Sec-Fetch-Site` checks stop cross-site browser calls; optional bearer token | Bounded `Content-Length` (1 MiB default); `X-Request-ID` validated against a regex | Request ID + structured error shape | Generic error bodies; no-store on API; CSP/nosniff/frame-ancestors | Body limit, execution timeouts | Non-loopback bind refused unless `allow_non_local_bind` **and** `require_token` |
+| HTTP middleware | `Host` allowlist (DNS rebinding); `Origin` + `Sec-Fetch-Site` checks stop cross-site browser calls; bearer token is forced in production | Bounded `Content-Length` (1 MiB default); `X-Request-ID` validated against a regex; `/v1/` requests are capped per Cloudflare visitor | Request ID + structured error shape | Generic error bodies; no-store on API; CSP/nosniff/frame-ancestors | Body limit, execution timeouts, per-visitor inference rate limit | Non-loopback bind refused unless `allow_non_local_bind` **and** `require_token` |
 | Knowledge upload/ingest | Owner-scoped storage names (random IDs) | Size cap checked while reading; extension allowlist; magic/format checks | Audit via server logs (IDs only) | Owner-scoped queries; path joins under data dir | Size cap, DOCX expanded-size cap, XML length cap | Client filenames are sanitised to a base name; parsers never open a client path |
 | Document parsing | — | Corrupt input raises typed errors; DTD/ENTITY rejected before XML parse | — | Parser exceptions are wrapped, not echoed | Page/row/byte caps | No `eval`, no macros, no external entities |
 | Tool execution | Policy is per `owner_id` | Pydantic input/output validation; approvals bound to argument digest | SQLite audit log, redacted previews, truncated output | Audit previews redact content/data/secret-like keys | Per-tool timeout; output size cap | AST-only calculator; no shell/network tools; files restricted to approved roots |
@@ -52,7 +52,8 @@ threat model, the controls that implement it, and the risks that remain.
 - Body size cap (`max_request_bytes`, default 1 MiB) enforced before parsing.
 - Request ID regex validation; errors use a fixed `{"error": {code, message, details, request_id}}` shape that never echoes tracebacks.
 - Security headers on every response (`src/mie/api/security.py`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (camera/mic/geo off), `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: no-store` on `/api/` and the studio page, and path-specific CSP (`default-src 'none'` for API; self-only for Studio; CDN allowance only for `/docs` and `/redoc`).
-- Optional bearer token (`require_token`): constant-time compare; token file read failure fails closed.
+- Bearer token (`require_token`): constant-time compare; token file read failure fails closed. Production mode forces it on.
+- OpenAI-compatible `/v1/` requests require the separate inference key and are limited to `MIE_INFERENCE_REQUESTS_PER_MINUTE` requests per visitor per minute (default 60). Cloudflare's `CF-Connecting-IP` identifies public visitors; direct local access falls back to the socket peer address.
 
 ### 2. Localhost exposure
 - Default `host=127.0.0.1`. `Settings` rejects any non-loopback `host` unless `allow_non_local_bind=true`, and that flag itself requires `require_token=true` (`src/mie/config/settings.py`).

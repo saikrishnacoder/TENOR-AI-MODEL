@@ -2,7 +2,13 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, override_settings
 
+from apps.core.models import AuditEvent
 
+@override_settings(
+    EMAIL_RECOVERY_ENABLED=True,
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="TENOR AI <noreply@example.com>",
+)
 class AccountCreationTests(TestCase):
     def post_signup(self, **overrides):
         data = {
@@ -14,12 +20,38 @@ class AccountCreationTests(TestCase):
         data.update(overrides)
         return self.client.post("/accounts/create/", data)
 
-    def test_public_registration_creates_account_and_signs_in(self):
+    def test_public_registration_requires_email_verification_before_login(self):
         response = self.post_signup()
 
-        self.assertRedirects(response, "/", fetch_redirect_response=False)
-        self.assertTrue(User.objects.filter(username="new-operator").exists())
-        self.assertContains(self.client.get("/"), "Signed in as new-operator")
+        self.assertContains(response, "Check your email")
+        user = User.objects.get(username="new-operator")
+        self.assertFalse(user.is_active)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["new-operator@example.com"])
+        self.assertFalse(self.client.get("/").wsgi_request.user.is_authenticated)
+
+    def test_verification_link_activates_account_and_records_verified_email(self):
+        self.post_signup()
+        link = next(line for line in mail.outbox[0].body.splitlines() if "/accounts/verify/" in line)
+
+        preview = self.client.get(link)
+        self.assertContains(preview, "Confirm your email address")
+        self.assertFalse(User.objects.get(username="new-operator").is_active)
+        response = self.client.post(preview.request["PATH_INFO"])
+
+        self.assertContains(response, "Email verified")
+        user = User.objects.get(username="new-operator")
+        self.assertTrue(user.is_active)
+        self.assertTrue(AuditEvent.objects.filter(actor=user, action="auth.email_verified").exists())
+
+    def test_unverified_signup_cannot_receive_password_reset(self):
+        self.post_signup()
+        user = User.objects.get(username="new-operator")
+        mail.outbox.clear()
+
+        self.client.post("/accounts/password_reset/", {"email": user.email})
+
+        self.assertEqual(mail.outbox, [])
 
     def test_signup_requires_a_valid_email_address(self):
         response = self.post_signup(email="not-an-email")
@@ -39,6 +71,7 @@ class PasswordRecoveryTests(TestCase):
         self.user = User.objects.create_user(
             username="recoverable", email="recoverable@example.com", password="old-password-283!",
         )
+        AuditEvent.objects.create(actor=self.user, action="auth.email_verified", target=self.user.email)
 
     def test_reset_email_and_token_change_password(self):
         response = self.client.post(

@@ -76,6 +76,25 @@ def test_chat_is_opt_in(client: TestClient) -> None:
     assert client.post(ROUTE, json={}).status_code == 404
 
 
+def test_inference_bridge_has_per_visitor_request_limit(tmp_path: Path) -> None:
+    settings = make_settings(
+        tmp_path, inference_api_key=KEY, inference_requests_per_minute=1,
+    )
+    with TestClient(create_app(settings)) as client:
+        headers = {"Authorization": "Bearer " + KEY, "CF-Connecting-IP": "203.0.113.8"}
+        first = client.get("/v1/chat/completions", headers=headers)
+        second = client.get("/v1/chat/completions", headers=headers)
+        assert first.status_code == 405
+        assert second.status_code == 429
+        assert second.json()["error"]["code"] == "rate_limited"
+        assert second.headers["retry-after"]
+
+
+def test_production_forces_management_token(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, environment="production")
+    assert settings.require_token
+
+
 def test_unreviewed_startup_model_is_refused_without_downloading(tmp_path: Path) -> None:
     settings = make_settings(
         tmp_path, environment="production", startup_model="phi-3.5-mini-instruct-q4_k_m"

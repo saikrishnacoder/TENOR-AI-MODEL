@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Email verification{% endblock %}
+{% block content %}
+{% if verified %}
+  <h1>Email verified</h1>
+  <p class="card" role="status">Your email is verified. You can now <a href="{% url 'login' %}">sign in</a>.</p>
+{% elif valid_token %}
+  <h1>Confirm your email address</h1>
+  <p class="muted">Confirm that you can access this email address to activate the account.</p>
+  <form method="post" class="card stack" style="max-width:420px">
+    {% csrf_token %}
+    <button class="btn primary" type="submit">Verify email address</button>
+  </form>
+{% else %}
+  <h1>Verification link expired or invalid</h1>
+  <p class="card" role="alert">Request a new link to verify your email.</p>
+  <p><a href="{% url 'verification_resend' %}">Send another verification link</a></p>
+{% endif %}
+{% endblock %}

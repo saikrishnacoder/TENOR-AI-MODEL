@@ -159,6 +159,7 @@ class Settings(BaseSettings):
     allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
     require_token: bool = False
     inference_api_key: SecretStr | None = Field(default=None, min_length=32)
+    inference_requests_per_minute: int = Field(default=60, ge=1, le=100_000)
     startup_model: str | None = None
     token_filename: str = "secret.key"
     max_request_bytes: int = Field(default=1_048_576, ge=4096)
@@ -182,6 +183,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _guard_service_access(self) -> Settings:
+        if self.environment == "production":
+            self.require_token = True
         if self.inference_api_key is not None:
             key = self.inference_api_key.get_secret_value()
             if not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
