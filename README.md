@@ -66,6 +66,8 @@ The Vercel function excludes local model weights and training dependencies.
 Follow the [Vercel setup guide](VERCEL_DEPLOYMENT.md) to configure a signing key,
 PostgreSQL and a reachable inference service. Until a database is connected,
 the dashboard disables sign-in and `/api/health/` reports degraded service.
+Students who need a $0 cloud bill can run Mini on an existing computer and
+connect it through a named tunnel; see [FREE_STUDENT_DEPLOYMENT.md](FREE_STUDENT_DEPLOYMENT.md).
 
 ## Configuration
 
