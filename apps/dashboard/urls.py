@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from django.urls import path
 
-from . import views
+from . import chat, views
 
 app_name = "dashboard"
 
 urlpatterns = [
     path("", views.overview, name="overview"),
+    path("chat/", chat.chat, name="chat"),
+    path("chat/clear/", chat.clear_chat, name="clear_chat"),
     path("runs/", views.runs, name="runs"),
     path("runs/new/", views.run_create, name="run_create"),
     path("runs/<int:run_id>/", views.run_detail, name="run_detail"),

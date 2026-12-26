@@ -2,9 +2,8 @@
 
 There is no dependable free third-party GPU service that will keep a private
 Mini model online 24/7. The no-cloud-bill option is to run the model on the
-Windows computer that already hosts Mini and use a named Cloudflare Tunnel to
-give Vercel a stable HTTPS route. The computer must stay powered, awake, and
-connected to the internet; it uses your own hardware and electricity.
+Windows computer that already hosts Mini and give Vercel a stable HTTPS route.
+The computer must stay powered, awake, and connected to the internet.
 
 This keeps the current Vercel dashboard and PostgreSQL database. Only
 OpenAI-compatible inference requests go through the tunnel. Mini stays bound
@@ -12,16 +11,16 @@ to `127.0.0.1`, and the tunnel forwards requests to that loopback service.
 
 ## Get a hostname
 
-If you already own a domain, you can use a hostname such as
-`mini.example.com`. Otherwise, the GitHub Student Developer Pack currently
-lists select free domains from Name.com and a standard `.TECH` domain for one
-year. Confirm the offer's renewal terms before depending on it. Add the domain
-to a free Cloudflare account so Cloudflare can publish a named tunnel route.
+If you already own a domain on Cloudflare, create a named tunnel with a
+hostname such as `mini.example.com`. The GitHub Student Developer Pack also
+lists some first-year domains. Check renewal terms if you use a student domain.
 
-Cloudflare's named tunnel needs a domain on Cloudflare for a stable public
-hostname. Quick Tunnels provide temporary URLs and are intended for previews,
-not a route you want to keep. Follow Cloudflare's official tunnel setup guide
-to create a named tunnel and install `cloudflared` as a Windows service.
+Without a domain, [ngrok's free plan](https://ngrok.com/docs/pricing-limits/free-plan-limits)
+assigns a fixed development hostname to your account. Sign in, configure the
+agent with your account token on the Mini host, and run
+`ngrok http http://127.0.0.1:8000`. Use the HTTPS hostname shown by ngrok and
+keep the agent running. Cloudflare Quick Tunnels are suitable for temporary
+tests and get a new address when restarted.
 
 ## Start Mini privately
 
@@ -31,7 +30,7 @@ folder:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\start_public_inference.ps1 -TunnelHostname mini.example.com
+.\scripts\start_public_inference.ps1 -TunnelHostname mini.example.com -RestartOnExit
 ```
 
 Use the real hostname from your tunnel instead of `mini.example.com`. The
@@ -41,6 +40,10 @@ time it runs. On Windows, that key is encrypted with DPAPI for your account;
 the initial key is copied to the clipboard so you can save it directly as the
 Vercel secret. Never add it to Git.
 
+`-RestartOnExit` relaunches Mini after a crash and backs off between rapid
+failures. To start it at Windows logon, run the same command from a Task
+Scheduler task under the Windows account that owns the encrypted key.
+
 If clipboard access failed, copy the protected credential to the clipboard
 from the same Windows account with:
 
@@ -48,9 +51,9 @@ from the same Windows account with:
 (Import-Clixml "$env:LOCALAPPDATA\MIE\inference-api-key.xml").GetNetworkCredential().Password | Set-Clipboard
 ```
 
-In Cloudflare's named tunnel, route the public hostname to
-`http://127.0.0.1:8000`. Keep the `cloudflared` Windows service running. Do not
-forward port 8000 directly from your router.
+For Cloudflare, route the named hostname to `http://127.0.0.1:8000` and run
+the authenticated `cloudflared` connector as a Windows service. Keep the local
+Mini bind on loopback.
 
 ## Point Vercel at Mini
 
@@ -65,11 +68,11 @@ AI_OPENAI_COMPAT_KEY=<paste the generated key as a Vercel secret>
 AI_ENFORCE_MODEL_POLICY=1
 ```
 
-Use the actual tunnel hostname. Redeploy Vercel and test with
-`python manage.py check_launch --probe-inference`, then sign in and send a
-dashboard chat. If the Windows computer sleeps or loses internet, inference
-will be unavailable until it returns. The Vercel dashboard and database can
-remain online while Mini is offline.
+Use the tunnel's actual hostname. After redeploying, check that
+`/api/health/` reports `inference_status: ready`. Then sign in and submit a
+message in **Chat**. **Runs** still handles agent tasks. When the host sleeps
+or loses its connection, the health endpoint returns HTTP 503 and the Chat page
+reports unavailability. The dashboard and database can stay online.
 
 ## Student offers and their limits
 

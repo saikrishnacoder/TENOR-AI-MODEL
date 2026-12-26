@@ -9,6 +9,12 @@ class InferenceError(RuntimeError):
     """Raised when a backend cannot serve a request (not a model refusal)."""
 
 
+class InferenceRateLimited(InferenceError):
+    def __init__(self, retry_after: int = 60):
+        super().__init__("Inference request limit reached")
+        self.retry_after = retry_after
+
+
 @dataclass(frozen=True)
 class ChatMessage:
     role: str  # system | user | assistant | tool

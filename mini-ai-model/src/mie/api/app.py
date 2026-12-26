@@ -6,9 +6,9 @@ import asyncio
 import hmac
 import logging
 import re
+import sqlite3
 import threading
 import time
-from collections import deque
 from contextlib import asynccontextmanager
 from html import escape as html_escape
 from pathlib import Path
@@ -19,9 +19,11 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from mie import __version__
 from mie.api.errors import register_exception_handlers
+from mie.api.rate_limit import InferenceBudget
 from mie.api.routes import completions
 from mie.api.routes import conversations as conversation_routes
 from mie.api.routes import evaluation as evaluation_routes
@@ -77,39 +79,6 @@ errors use the shape {"error": {"code", "message", "details", "request_id"}}.
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
-class SlidingWindowLimiter:
-    """Bound expensive inference requests per public visitor in one Mini process."""
-
-    def __init__(self, limit: int, window_seconds: float = 60.0, max_clients: int = 4096):
-        self.limit = limit
-        self.window_seconds = window_seconds
-        self.max_clients = max_clients
-        self._requests: dict[str, deque[float]] = {}
-        self._lock = threading.Lock()
-
-    def reserve(self, client: str, now: float | None = None) -> float | None:
-        current = time.monotonic() if now is None else now
-        cutoff = current - self.window_seconds
-        with self._lock:
-            expired_clients = []
-            for key, entries in self._requests.items():
-                while entries and entries[0] <= cutoff:
-                    entries.popleft()
-                if not entries:
-                    expired_clients.append(key)
-            for key in expired_clients:
-                self._requests.pop(key, None)
-            entries = self._requests.setdefault(client, deque())
-            if len(entries) >= self.limit:
-                return max(1.0, entries[0] + self.window_seconds - current)
-            entries.append(current)
-            if len(self._requests) > self.max_clients:
-                oldest = min(self._requests, key=lambda key: self._requests[key][0])
-                if oldest != client:
-                    self._requests.pop(oldest, None)
-            return None
-
-
 def _host_from_header(value: str) -> str:
     if not value:
         return ""
@@ -161,6 +130,9 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     evaluation = EvaluationManager(settings, engine=engine, model_manager=manager)
     tasks = TaskService(settings, engine=engine)
     studio_path = Path(studio_dir) if studio_dir is not None else STUDIO_DIR
+    inference_budget = InferenceBudget(
+        settings.data_dir / "inference-limits.db", settings.inference_requests_per_minute,
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -186,6 +158,8 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
         if settings.startup_model:
             # Never download weights implicitly. Fail visibly on a missing or unapproved model.
             manager.load(settings.startup_model)
+        if settings.inference_api_key:
+            inference_budget.initialize()
         logger.info(
             "%s v%s starting (%s); %d local model file(s) in %s",
             settings.app_name,
@@ -215,7 +189,7 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
     app.state.engine = engine
     app.state.inference_cancellations = {}
     app.state.inference_cancellations_lock = threading.Lock()
-    app.state.inference_limiter = SlidingWindowLimiter(settings.inference_requests_per_minute)
+    app.state.inference_budget = inference_budget
     app.state.sessions = sessions
     app.state.conversations = conversations
     app.state.memory = memory
@@ -290,14 +264,15 @@ def create_app(settings: Settings | None = None, *, studio_dir: Path | None = No
                     return _error(
                         401, "authentication_required", "A valid bearer token is required"
                     )
-            if request.url.path.startswith("/v1/"):
-                visitor = request.headers.get("cf-connecting-ip", "").strip()
-                if not visitor and request.client:
-                    visitor = request.client.host
-                retry_after = app.state.inference_limiter.reserve(visitor or "unknown")
+            if request.method == "POST" and request.url.path == completions.CHAT_COMPLETIONS_PATH:
+                try:
+                    retry_after = await run_in_threadpool(inference_budget.reserve)
+                except sqlite3.Error:
+                    logger.exception("Inference budget store unavailable")
+                    return _error(503, "rate_limit_unavailable", "Inference is temporarily unavailable")
                 if retry_after is not None:
                     response = _error(429, "rate_limited", "Inference request limit reached")
-                    response.headers["Retry-After"] = str(int(retry_after + 0.999))
+                    response.headers["Retry-After"] = str(retry_after)
                     return response
 
         return await call_next(request)

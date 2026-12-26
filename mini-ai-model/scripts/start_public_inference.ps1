@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string] $TunnelHostname,
-    [string] $ModelId = "qwen2.5-1.5b-instruct-q4_k_m"
+    [string] $ModelId = "qwen2.5-1.5b-instruct-q4_k_m",
+    [switch] $RestartOnExit
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,4 +54,15 @@ $env:MIE_ALLOW_NON_LOCAL_BIND = "false"
 $env:MIE_REQUIRE_TOKEN = "true"
 
 Write-Host "Starting Mini on loopback only. Stop with Ctrl+C."
-& $mieExecutable serve --host 127.0.0.1 --port 8000
+do {
+    $started = Get-Date
+    & $mieExecutable serve --host 127.0.0.1 --port 8000
+    $miniExitCode = $LASTEXITCODE
+    if (-not $RestartOnExit) {
+        exit $miniExitCode
+    }
+    # Avoid rapid reloads if the configured model cannot start.
+    $delay = if (((Get-Date) - $started).TotalMinutes -ge 2) { 5 } else { 20 }
+    Write-Warning "Mini exited with code $miniExitCode. Restarting in $delay seconds."
+    Start-Sleep -Seconds $delay
+} while ($RestartOnExit)

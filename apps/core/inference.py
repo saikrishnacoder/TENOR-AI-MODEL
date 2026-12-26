@@ -6,6 +6,7 @@ from pathlib import Path
 from django.conf import settings
 
 from inference.base import Backend, Embedder, InferenceError
+from inference.backends.openai_compat import OpenAICompatibleBackend
 from inference.registry import InferenceConfig, get_backend, get_embedder, registry
 
 from .model_policy import policy_enabled, selection_errors, service_errors
@@ -65,6 +66,19 @@ def backend_for(backend: str | None = None, model: str | None = None) -> Backend
 
 def embedder_for(model: str | None = None) -> Embedder:
     return get_embedder(config_for(model=model))
+
+
+def inference_readiness() -> str:
+    if settings.AI_LOCAL_ONLY:
+        return "local_only"
+    if selection_errors() or service_errors():
+        return "unconfigured"
+    if settings.AI_DEFAULT_BACKEND != "openai_compatible":
+        return "not_checked"
+    backend = OpenAICompatibleBackend(
+        settings.AI_DEFAULT_MODEL, settings.AI_OPENAI_COMPAT_URL, settings.AI_OPENAI_COMPAT_KEY,
+    )
+    return "ready" if backend.model_ready() else "unavailable"
 
 
 def reset_backends() -> None:

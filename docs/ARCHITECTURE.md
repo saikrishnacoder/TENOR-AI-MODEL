@@ -34,7 +34,7 @@ on that Mini host and is not part of the public account flow.
 | Data or capability | Authority | Notes |
 |---|---|---|
 | Accounts, email verification, passwords and staff roles | Django | Mini `owner_id` values are not Django accounts. |
-| Account-facing history, steps, approvals and artifacts | Django | Today Django stores agent/task run history; it does not yet provide general-purpose multi-turn chat history. |
+| Account-facing chat, run history, steps, approvals and artifacts | Django | Direct chat keeps recent turns in the signed-in browser session. Agent runs and their records use the application database. |
 | Account-facing memory and knowledge documents | Django | Stored and scoped through Django's account-aware APIs. |
 | Account-facing datasets and training-job records | Django | Vercel can validate configurations; durable GPU training needs a worker outside Vercel. |
 | Account-facing evaluation suites and results | Django | Staff-controlled in the current Django app. |
@@ -47,8 +47,8 @@ on that Mini host and is not part of the public account flow.
 There is no automatic synchronization between the Django database and Mini's
 SQLite stores. Do not upload one user's account data to Mini's shared local
 stores and assume `owner_id` makes that data private to their Django account.
-If TENOR adds an account-facing conversational chat, Django should own and
-persist that history; the current Mini Studio sessions remain local-only.
+Direct chat sends recent turns from Django to Mini as inference input.
+Mini Studio sessions remain local to the model host.
 
 ## Request flow
 

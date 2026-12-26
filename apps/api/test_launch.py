@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from unittest.mock import patch
 
+import httpx
+
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -48,6 +50,36 @@ class LaunchTests(TestCase):
         path = f"/api/models/{item.slug}/"
         self.assertEqual(self.api.post(path + "activate/").status_code, 403)
         self.assertEqual(self.api.patch(path, {"is_default": True}, format="json").status_code, 403)
+
+    def test_health_checks_mini_without_sending_a_prompt(self):
+        model = "qwen2.5-1.5b-instruct-q4_k_m"
+        remote = httpx.Response(
+            200, json={"data": [{"id": model}]}, request=httpx.Request("GET", "https://inference.example.org/v1/models"),
+        )
+        with patch("inference.backends.openai_compat.httpx.get", return_value=remote) as probe:
+            health = self.api.get("/api/health/")
+        self.assertEqual(health.status_code, 200)
+        self.assertTrue(health.json()["inference_ready"])
+        self.assertIn("no-store", health["Cache-Control"])
+        probe.assert_called_once_with(
+            "https://inference.example.org/v1/models", headers={"Authorization": "Bearer test-credential-only"}, timeout=2.0,
+        )
+
+    def test_health_reports_mini_unavailable_when_upstream_is_unreachable_or_model_is_missing(self):
+        upstream = "https://inference.example.org/v1/models"
+        responses = [
+            httpx.ConnectError("private upstream details"),
+            httpx.Response(200, json={"data": []}, request=httpx.Request("GET", upstream)),
+        ]
+        with patch("inference.backends.openai_compat.httpx.get", side_effect=responses):
+            for _ in responses:
+                health = self.api.get("/api/health/")
+                self.assertEqual(health.status_code, 503)
+                self.assertEqual(health.json()["database"], "ok")
+                self.assertTrue(health.json()["inference_configured"])
+                self.assertFalse(health.json()["inference_ready"])
+                self.assertEqual(health.json()["inference_status"], "unavailable")
+                self.assertNotIn("private upstream details", str(health.json()))
 
     @override_settings(AI_LOCAL_ONLY=True)
     def test_local_only_never_queues_or_forwards_prompts(self):

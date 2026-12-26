@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from typing import Literal
 from uuid import uuid4
@@ -13,6 +14,22 @@ from mie.inference.types import GenerationOptions
 from mie.models.release import REVIEWED_MODELS
 
 router = APIRouter(prefix="/v1", tags=["chat"])
+CHAT_COMPLETIONS_PATH = "/v1/chat/completions"
+
+
+@router.get("/models")
+def ready_models(request: Request) -> dict:
+    """Report only the reviewed model currently able to serve a prompt."""
+    try:
+        request.app.state.inference_budget.check()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Inference is temporarily unavailable") from exc
+    loaded = request.app.state.manager.loaded_model
+    model_id = loaded.model_id if loaded else None
+    data = []
+    if model_id in REVIEWED_MODELS and request.app.state.engine.is_model_ready(model_id):
+        data.append({"id": model_id, "object": "model", "owned_by": "mini"})
+    return {"object": "list", "data": data}
 
 
 class Message(BaseModel):

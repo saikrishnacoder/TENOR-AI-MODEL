@@ -5,7 +5,7 @@ from typing import Sequence
 
 import httpx
 
-from ..base import ChatMessage, Generation, InferenceError, ModelInfo, Usage, coerce_messages
+from ..base import ChatMessage, Generation, InferenceError, InferenceRateLimited, ModelInfo, Usage, coerce_messages
 
 
 class OpenAICompatibleBackend:
@@ -41,24 +41,44 @@ class OpenAICompatibleBackend:
             payload["stop"] = list(stop)
         try:
             response = httpx.post(
-                f"{self.base_url}/v1/chat/completions", json=payload, headers=headers, timeout=self.timeout
+                f"{self.base_url}/v1/chat/completions", json=payload, headers=headers,
+                timeout=httpx.Timeout(self.timeout, connect=min(5, self.timeout)),
             )
+            if response.status_code == 429:
+                retry = response.headers.get("Retry-After", "")
+                seconds = int(retry) if retry.isascii() and retry.isdecimal() and len(retry) <= 5 else 60
+                raise InferenceRateLimited(max(1, seconds))
             response.raise_for_status()
             data = response.json()
-        except httpx.HTTPError as exc:
+            choice = data["choices"][0]
+            usage = data.get("usage") or {}
+            return Generation(
+                text=choice["message"]["content"].strip(),
+                usage=Usage(
+                    prompt_tokens=int(usage.get("prompt_tokens", 0)),
+                    completion_tokens=int(usage.get("completion_tokens", 0)),
+                ),
+                model=data.get("model") or self.model_name,
+                backend=self.name,
+                stop_reason=choice.get("finish_reason") or "stop",
+            )
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise InferenceError(f"OpenAI-compatible request failed: {exc}") from exc
-        choice = (data.get("choices") or [{}])[0]
-        usage = data.get("usage") or {}
-        return Generation(
-            text=(choice.get("message") or {}).get("content", "").strip(),
-            usage=Usage(
-                prompt_tokens=int(usage.get("prompt_tokens", 0)),
-                completion_tokens=int(usage.get("completion_tokens", 0)),
-            ),
-            model=data.get("model") or self.model_name,
-            backend=self.name,
-            stop_reason=choice.get("finish_reason") or "stop",
-        )
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            raise InferenceError("The inference server returned an invalid response") from exc
 
     def info(self) -> ModelInfo:
         return ModelInfo(name=self.model_name, backend=self.name)
+
+    def model_ready(self) -> bool:
+        """Check the configured model without generating tokens."""
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        try:
+            response = httpx.get(f"{self.base_url}/v1/models", headers=headers, timeout=2.0)
+            response.raise_for_status()
+            models = response.json()["data"]
+            return isinstance(models, list) and any(
+                isinstance(item, dict) and item.get("id") == self.model_name for item in models
+            )
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+            return False

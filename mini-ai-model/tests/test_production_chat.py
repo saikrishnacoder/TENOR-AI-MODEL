@@ -1,13 +1,16 @@
 """Verify the separated chat credential and the exact production checkpoint policy."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from mie.api.app import create_app
+from mie.api.rate_limit import InferenceBudget
 from mie.cli import main
 from mie.context.store import SQLiteSessionStore
 from mie.core.exceptions import LicenceNotAcceptedError, ModelIntegrityError
@@ -76,18 +79,57 @@ def test_chat_is_opt_in(client: TestClient) -> None:
     assert client.post(ROUTE, json={}).status_code == 404
 
 
-def test_inference_bridge_has_per_visitor_request_limit(tmp_path: Path) -> None:
+def test_inference_bridge_shares_the_budget_and_ignores_forwarded_ips(tmp_path: Path) -> None:
     settings = make_settings(
         tmp_path, inference_api_key=KEY, inference_requests_per_minute=1,
     )
-    with TestClient(create_app(settings)) as client:
-        headers = {"Authorization": "Bearer " + KEY, "CF-Connecting-IP": "203.0.113.8"}
-        first = client.get("/v1/chat/completions", headers=headers)
-        second = client.get("/v1/chat/completions", headers=headers)
-        assert first.status_code == 405
+    with TestClient(create_app(settings)) as first_worker, TestClient(create_app(settings)) as second_worker:
+        headers = {"Authorization": "Bearer " + KEY}
+        assert first_worker.post(ROUTE, json={}).status_code == 401
+        first = first_worker.post(ROUTE, headers={**headers, "CF-Connecting-IP": "203.0.113.8"}, json={})
+        second = second_worker.post(ROUTE, headers={**headers, "CF-Connecting-IP": "203.0.113.9"}, json={})
+        assert first.status_code == 422
         assert second.status_code == 429
         assert second.json()["error"]["code"] == "rate_limited"
         assert second.headers["retry-after"]
+        assert second_worker.get("/v1/models", headers=headers).status_code == 200
+
+
+def test_inference_budget_serializes_concurrent_workers_and_expires(tmp_path: Path) -> None:
+    path = tmp_path / "inference.db"
+    budget = InferenceBudget(path, limit=3)
+    budget.initialize()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: InferenceBudget(path, 3).reserve(now=100), range(8)))
+    assert results.count(None) == 3
+    assert results.count(60) == 5
+    assert InferenceBudget(path, 3).reserve(now=159.8) == 1
+    assert InferenceBudget(path, 3).reserve(now=160) is None
+
+
+def test_inference_budget_failure_refuses_generation(tmp_path: Path, monkeypatch) -> None:
+    app = create_app(make_settings(tmp_path, inference_api_key=KEY))
+    run = Mock()
+    monkeypatch.setattr(app.state.engine, "generate", run)
+    with TestClient(app) as client:
+        monkeypatch.setattr(app.state.inference_budget, "reserve", Mock(side_effect=sqlite3.OperationalError))
+        response = client.post(ROUTE, headers={"Authorization": "Bearer " + KEY}, json={})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "rate_limit_unavailable"
+    run.assert_not_called()
+
+
+def test_model_readiness_requires_inference_key_and_a_ready_model(tmp_path: Path, monkeypatch) -> None:
+    app = create_app(make_settings(tmp_path, inference_api_key=KEY))
+    headers = {"Authorization": "Bearer " + KEY}
+    with TestClient(app) as client:
+        assert client.get("/v1/models").status_code == 401
+        assert client.get("/v1/models", headers=headers).json()["data"] == []
+        monkeypatch.setattr(app.state.manager, "_loaded", SimpleNamespace(model_id=MODEL))
+        monkeypatch.setattr(app.state.engine, "is_model_ready", Mock(return_value=True))
+        assert client.get("/v1/models", headers=headers).json()["data"][0]["id"] == MODEL
+        monkeypatch.setattr(app.state.engine, "is_model_ready", Mock(return_value=False))
+        assert client.get("/v1/models", headers=headers).json()["data"] == []
 
 
 def test_production_forces_management_token(tmp_path: Path) -> None:

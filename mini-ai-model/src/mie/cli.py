@@ -95,6 +95,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             port=args.port or settings.port,
             log_level=level.lower(),
             reload=args.reload,
+            proxy_headers=False,
         )
     return 0
 

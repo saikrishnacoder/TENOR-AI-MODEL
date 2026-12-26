@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import connection
 from django.shortcuts import get_object_or_404
+from django.utils.cache import add_never_cache_headers
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -13,13 +14,12 @@ from rest_framework.views import APIView
 from apps.agents.models import Agent, Approval, Artifact, Run, RunEvent, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
+from apps.core.inference import inference_readiness
 from apps.core.model_policy import (
     MODEL_ERROR,
     inference_unavailable,
     model_allowed,
     policy_enabled,
-    selection_errors,
-    service_errors,
 )
 from apps.evaluation.models import EvalRun, EvalSuite
 from apps.evaluation.services import run_suite
@@ -423,15 +423,21 @@ class HealthView(APIView):
                 cursor.fetchone()
         except Exception:  # noqa: BLE001
             db_ok = False
-        configured = not selection_errors() and not service_errors()
-        return Response({
-            "status": "ok" if db_ok and (configured or settings.AI_LOCAL_ONLY) else "degraded",
+        readiness = inference_readiness()
+        configured = readiness not in {"local_only", "unconfigured"}
+        healthy = db_ok and readiness in {"ready", "local_only", "not_checked"}
+        response = Response({
+            "status": "ok" if healthy else "degraded",
             "local_only": settings.AI_LOCAL_ONLY,
             "inference_configured": configured,
+            "inference_ready": True if readiness == "ready" else False if readiness == "unavailable" else None,
+            "inference_status": readiness,
             "model_policy_enforced": policy_enabled(),
             "database": "ok" if db_ok else "unreachable",
             "backend": settings.AI_DEFAULT_BACKEND,
             "model": settings.AI_DEFAULT_MODEL,
             "redis": bool(settings.REDIS_URL),
             "celery_eager": settings.CELERY_TASK_ALWAYS_EAGER,
-        })
+        }, status=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE)
+        add_never_cache_headers(response)
+        return response

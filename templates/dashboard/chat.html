@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Chat{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>Chat with Mini</h1>
+  {% if turns %}
+  <form method="post" action="{% url 'dashboard:clear_chat' %}">
+    {% csrf_token %}
+    <button class="btn" type="submit">Clear chat</button>
+  </form>
+  {% endif %}
+</div>
+{% if unavailable %}
+  {% if local_only %}
+  <p class="card" role="status">Chat runs in Studio on your Mini computer.</p>
+  <a class="btn primary" href="http://127.0.0.1:8000/#/playground">Open local Studio</a>
+  {% else %}
+  <p class="card" role="status">Hosted chat is unavailable. Check the inference configuration.</p>
+  {% endif %}
+{% endif %}
+{% for question, answer in turns %}
+  <article class="card">
+    <h2>You</h2>
+    <div>{{ question|linebreaksbr }}</div>
+    <h2>Mini</h2>
+    <div>{{ answer|linebreaksbr }}</div>
+  </article>
+{% endfor %}
+{% if error %}<p class="card" role="alert">{{ error }}</p>{% endif %}
+{% if mini_offline %}
+<p class="card" role="status">Mini is offline or its configured model is not ready. Try again when it is online.</p>
+{% endif %}
+{% if not unavailable %}
+<form class="card stack" method="post" action="{% url 'dashboard:chat' %}">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <div><button class="btn primary" type="submit">Send</button></div>
+</form>
+{% endif %}
+{% endblock %}

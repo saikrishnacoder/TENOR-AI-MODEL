@@ -19,6 +19,7 @@
     </div>
     <nav class="nav">
       <a href="{% url 'dashboard:overview' %}" class="{% if nav == 'overview' %}active{% endif %}">Overview</a>
+      <a href="{% url 'dashboard:chat' %}" class="{% if nav == 'chat' %}active{% endif %}">Chat</a>
       <a href="{% url 'dashboard:runs' %}" class="{% if nav == 'runs' %}active{% endif %}">Runs</a>
       <a href="{% url 'dashboard:agents' %}" class="{% if nav == 'agents' %}active{% endif %}">Agents</a>
       <a href="{% url 'dashboard:models' %}" class="{% if nav == 'models' %}active{% endif %}">Models</a>

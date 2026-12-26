@@ -29,16 +29,18 @@
       <h2>Inference unavailable</h2>
       <p class="muted">Check the configured model, service address and inference key before starting a run.</p>
       {% else %}
+      <h2>Chat with Mini</h2>
+      <p class="muted">Ask a question directly or start an agent run for a task that needs tools.</p>
+      <p><a class="btn primary" href="{% url 'dashboard:chat' %}">Open chat</a></p>
       <h2>Start a run</h2>
-      <p class="muted small">Agents plan each step and request approval for actions such as writing files.</p>
+      <p class="muted small">Agents plan steps and request approval when a tool requires it.</p>
       <form method="post" action="{% url 'dashboard:run_create' %}" class="stack">
         {% csrf_token %}
         <label for="objective">Objective</label>
         <textarea id="objective" name="objective" required minlength="8"
-          placeholder="Write a Python script that computes monthly revenue from sales.csv and save a report.md with the totals">Write a Python script that computes the first 20 Fibonacci numbers and saves them to fibonacci.txt, then run it to verify.</textarea>
+          maxlength="8000" placeholder="Summarize the relevant documents in my knowledge base"></textarea>
         <div class="inline-actions">
           <button class="btn primary" type="submit">Run autonomously</button>
-          <span class="hint">Files land in the run workspace; risky tools pause for your approval.</span>
         </div>
       </form>
       {% endif %}

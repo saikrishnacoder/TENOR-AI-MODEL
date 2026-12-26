@@ -46,4 +46,8 @@ After changing Vercel's Root Directory or Install Command in the dashboard, clea
 
 Redeploy after changing environment variables. Check that `/` opens the sign-in page,
 that `/api/health/` reports a working database, and that a test account can sign in.
-In local-only mode, expect `local_only=true` and `inference_configured=false` even when the database is healthy. The health endpoint never sends a prompt. Verify replies in [Mini Studio](mini-ai-model/README.md#using-studio).
+For hosted inference, health authenticates to `/v1/models` and checks that the
+configured model is ready. A missing model or unreachable Mini produces HTTP
+503. The check sends no prompt. Use **Chat** for a direct reply and **Runs**
+for agent work. In local-only mode, chat runs in
+[Mini Studio](mini-ai-model/README.md#using-studio).
