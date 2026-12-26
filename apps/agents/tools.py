@@ -34,6 +34,7 @@ DENY = "deny"
 
 MAX_OUTPUT = 20_000
 SAFE_HOSTS_DEFAULT = {"127.0.0.1", "localhost"}
+WORKSPACE_TOOLS = {"read_file", "write_file", "list_files", "sql_query"}
 
 
 class ToolError(RuntimeError):
@@ -415,13 +416,15 @@ _TOOLS: dict[str, ToolSpec] = {
 def tool_enabled(name: str) -> bool:
     if name in {"shell", "python"}:
         return settings.DEBUG and not settings.ON_VERCEL and settings.AI_ALLOW_LOCAL_SUBPROCESS_TOOLS
+    if name in WORKSPACE_TOOLS and settings.ON_VERCEL:
+        return False
     return name in _TOOLS
 
 
 def require_tool_enabled(name: str) -> None:
     if not tool_enabled(name):
         if name in _TOOLS:
-            raise ToolError(f"{name} execution is disabled on this service")
+            raise ToolError(f"{name} is disabled on this service")
         raise ToolError(f"unknown tool: {name}")
 
 

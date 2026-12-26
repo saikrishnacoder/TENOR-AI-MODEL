@@ -190,3 +190,17 @@ class EngineTests(TestCase):
         self.assertEqual(result.status, Run.Status.SUCCEEDED)
         self.assertIn("14", result.result)
         self.assertFalse(ToolCall.objects.filter(step__run=run).exists())
+
+    @override_settings(ON_VERCEL=True)
+    def test_hosted_knowledge_tool_runs_without_a_writable_workspace(self):
+        unusable_root = scratch_dir("ai-engine-root-") / "regular-file"
+        unusable_root.touch()
+        with override_settings(AI_WORKSPACE_ROOT=unusable_root):
+            run = self.make_run("Look up relevant notes and answer")
+            backend = ScriptedBackend([
+                plan_json([{"title": "Find notes", "agent": "research", "tool": "knowledge_search"}]),
+                action_json(tool="knowledge_search", args={"query": "math notes"}),
+            ])
+            result = RunEngine(run, backend).start()
+        self.assertEqual(result.status, Run.Status.SUCCEEDED)
+        self.assertEqual(ToolCall.objects.get(step__run=run).status, ToolCall.Status.SUCCEEDED)

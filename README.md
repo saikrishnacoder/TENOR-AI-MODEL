@@ -21,6 +21,8 @@ the canonical diagram and the boundary between Django and Mini.
   Shell and Python execution are disabled by default and unavailable in production.
   On a private development machine, `AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=true` with
   Django debug mode enables them with the worker account's filesystem and network access.
+  The Vercel dashboard offers tools backed by the database and approved HTTP sources.
+  File and SQLite tools require a persistent workspace and are available on self-hosted workers.
 - **Gates risky actions**: every tool has a policy (`auto`, `ask`, `deny`). `ask` persists the exact
   `ToolCall` as an `Approval`; the run pauses and resumes from that step in another process once a
   human approves.

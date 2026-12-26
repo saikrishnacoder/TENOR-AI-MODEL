@@ -59,7 +59,6 @@ def emit(run: Run, event_type: str, **payload) -> RunEvent:
 
 def tool_context_for(run: Run, step: Step | None = None) -> ToolContext:
     workspace = run.workspace_path().resolve()
-    workspace.mkdir(parents=True, exist_ok=True)
 
     def record_artifact(relative: str, path) -> None:
         import hashlib
