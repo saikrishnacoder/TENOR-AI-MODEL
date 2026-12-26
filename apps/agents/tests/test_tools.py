@@ -5,7 +5,9 @@ import json
 import sqlite3
 import unittest
 
-from django.test import SimpleTestCase
+from unittest.mock import patch
+
+from django.test import SimpleTestCase, override_settings
 
 from apps.core.testing import scratch_dir
 
@@ -38,6 +40,7 @@ class SandboxTests(SimpleTestCase):
         with self.assertRaises(ToolError):
             execute_tool("read_file", {"path": "C:/Windows/win.ini"}, self.ctx)
 
+    @override_settings(DEBUG=True, ON_VERCEL=False, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=True)
     def test_shell_runs_in_workspace(self) -> None:
         result = execute_tool("shell", {"command": "echo sandbox-ok"}, self.ctx)
         self.assertTrue(result.ok, result.error)
@@ -54,12 +57,24 @@ class SandboxTests(SimpleTestCase):
         with self.assertRaises(ToolError):
             execute_tool("shell", {"command": "rm -rf /"}, self.ctx)
 
+    @override_settings(DEBUG=True, ON_VERCEL=False, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=True)
     def test_python_tool_executes_and_reports_failure(self) -> None:
         ok = execute_tool("python", {"code": "print(6 * 7)"}, self.ctx)
         self.assertTrue(ok.ok)
         self.assertIn("42", ok.output)
         bad = execute_tool("python", {"code": "raise SystemExit(3)"}, self.ctx)
         self.assertFalse(bad.ok)
+
+    def test_subprocess_tools_are_unavailable_outside_explicit_private_development(self):
+        for debug, vercel, opt_in in [(True, False, False), (False, False, True), (True, True, True)]:
+            with self.subTest(debug=debug, vercel=vercel, opt_in=opt_in), override_settings(
+                DEBUG=debug, ON_VERCEL=vercel, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=opt_in,
+            ), patch("apps.agents.tools.subprocess.run") as launch:
+                self.assertEqual(tool_catalogue(["shell", "python"]), [])
+                for name in ("shell", "python"):
+                    with self.assertRaisesMessage(ToolError, "disabled"):
+                        execute_tool(name, {}, self.ctx)
+                launch.assert_not_called()
 
     def test_sql_is_read_only_and_works(self) -> None:
         database = self.tmp / "sandbox.sqlite3"

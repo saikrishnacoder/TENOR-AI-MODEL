@@ -30,6 +30,12 @@ class Agent(TimeStampedModel):
     def __str__(self) -> str:
         return self.name
 
+    @property
+    def available_tools(self):
+        from .tools import tool_enabled
+
+        return [name for name in self.allowed_tools if tool_enabled(name)]
+
 
 class Run(TimeStampedModel):
     """One autonomous execution of one objective."""

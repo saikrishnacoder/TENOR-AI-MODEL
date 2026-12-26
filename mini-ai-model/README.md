@@ -7,6 +7,13 @@ local FastAPI service, a SQLite model registry, a Python SDK and the Mini AI
 Studio dashboard. Inference runs locally; model downloads use the catalog's
 configured sources. Generation failures are returned as typed errors.
 
+In the hosted TENOR AI product, Mini is the model runtime and inference API.
+The Django application owns accounts and account-facing runs, memory,
+knowledge, datasets, training-job records and evaluations. Mini Studio is a
+separate local operator workbench: its chat sessions and lab data are stored
+locally and do not sync with Django. See the repository's
+[architecture and data ownership map](../docs/ARCHITECTURE.md).
+
 ## What is in place
 
 | Layer | Delivered |
@@ -88,8 +95,9 @@ checkpoint before loading it. To use the reviewed smaller model, set
 `MIE_STARTUP_MODEL=qwen2.5-0.5b-instruct-q4_k_m`. Missing or changed weights
 stop startup. The launcher checks the process lock, port and token before
 opening model state. Nothing downloads automatically. Keep one process per registry.
-The hosted dashboard links to Studio on this machine. Its operator account
-and data are separate from Studio's local records.
+The hosted dashboard connects to Mini's inference-only API. Studio on this
+machine is for local model operations and experiments; its operator account
+and records are separate from Django accounts and data.
 
 For a separately provisioned service, `MIE_INFERENCE_API_KEY` opts into
 non-streaming `POST /v1/chat/completions` during normal `mie serve` startup.

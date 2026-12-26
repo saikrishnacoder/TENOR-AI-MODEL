@@ -16,7 +16,7 @@
       </div>
       <p class="muted small">{{ agent.role }}</p>
       <div class="small"><span class="mono">{{ agent.slug }}</span> · steps executed: <span class="mono">{{ agent.slug|default:"0" }}</span></div>
-      <p class="hint" style="margin-top:8px">Tools: {{ agent.allowed_tools|join:", "|default:"all safe tools" }}</p>
+      <p class="hint" style="margin-top:8px">Tools: {{ agent.available_tools|join:", "|default:"none listed" }}</p>
       <details style="margin-top:8px"><summary class="small">System prompt</summary><pre>{{ agent.system_prompt }}</pre></details>
     </div>
   {% empty %}

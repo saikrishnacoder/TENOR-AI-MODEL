@@ -258,7 +258,19 @@ class RunEngine:
                 emit(run, "tool_started", step=step.index, tool=spec.name)
 
             # policy gate --------------------------------------------------
-            spec = get_tool(tool_call.tool)
+            try:
+                spec = get_tool(tool_call.tool)
+            except ToolError as exc:
+                # A persisted call can outlive the policy that allowed it.
+                tool_call.status = ToolCall.Status.REJECTED
+                tool_call.error = str(exc)
+                tool_call.save(update_fields=("status", "error"))
+                step.status = Step.Status.FAILED
+                step.output = str(exc)
+                step.finished_at = timezone.now()
+                step.save(update_fields=("status", "output", "finished_at", "updated_at"))
+                emit(run, "step_failed", step=step.index, error=str(exc))
+                return _StepOutcome(ok=False, error=str(exc))
             if spec.policy == ASK:
                 approval = Approval.objects.filter(tool_call=tool_call).order_by("-id").first()
                 if approval is None:

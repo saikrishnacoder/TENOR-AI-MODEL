@@ -5,11 +5,12 @@ import hmac
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import PasswordResetForm, UserCreationForm
+from django.contrib.auth.forms import PasswordChangeForm, PasswordResetForm, SetPasswordForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.views import PasswordResetView
 from django.core import signing
 from django.core.mail import send_mail
+from django.db import ProgrammingError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
@@ -49,6 +50,8 @@ def send_verification_email(request, user: User) -> bool:
         return False
 
 class PublicSignupForm(UserCreationForm):
+    email = forms.EmailField(max_length=254)
+
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "email")
@@ -73,6 +76,22 @@ class VerifiedPasswordResetForm(PasswordResetForm):
         return (user for user in candidates if user.has_usable_password() and email_is_verified(user))
 
 
+class SavePasswordOnlyMixin:
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if commit:
+            user.save(update_fields=["password"])
+        return user
+
+
+class AccountSetPasswordForm(SavePasswordOnlyMixin, SetPasswordForm):
+    pass
+
+
+class AccountPasswordChangeForm(SavePasswordOnlyMixin, PasswordChangeForm):
+    pass
+
+
 @require_http_methods(["GET", "POST"])
 def account_create(request):
     if request.user.is_authenticated:
@@ -84,9 +103,17 @@ def account_create(request):
             return render(request, "registration/signup.html", {
                 "form": form, "signup_email_unavailable": True,
             }, status=503)
-        user = form.save()
+        user = form.save(commit=False)
         user.is_active = False
-        user.save(update_fields=["is_active"])
+        try:
+            user.save()
+        except ProgrammingError as exc:
+            if getattr(exc.__cause__, "sqlstate", None) != "42501":
+                raise
+            logger.exception("The runtime database role lacks permission to register an account")
+            return render(request, "registration/signup.html", {
+                "form": form, "signup_unavailable": True,
+            }, status=503)
         if not send_verification_email(request, user):
             response = render(request, "registration/signup.html", {
                 "form": form, "signup_email_failed": True,
@@ -137,12 +164,13 @@ def account_verify(request, token: str):
     verified = bool(user and request.method == "POST")
     valid_token = bool(user)
     if verified:
-        if not user.is_active:
-            user.is_active = True
-            user.save(update_fields=["is_active"])
-        AuditEvent.objects.get_or_create(
-            actor=user, action="auth.email_verified", target=user.email,
-        )
+        with transaction.atomic():
+            if not user.is_active:
+                user.is_active = True
+                user.save(update_fields=["is_active"])
+            AuditEvent.objects.get_or_create(
+                actor=user, action="auth.email_verified", target=user.email,
+            )
     response = render(request, "registration/email_verified.html", {
         "verified": verified, "valid_token": valid_token, "token": token,
     })

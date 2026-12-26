@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from inference.backends.fake import ScriptedBackend
+from inference.base import InferenceError
 
 from apps.agents.models import Approval, Artifact, Run
 from apps.core.testing import scratch_dir
@@ -34,6 +35,17 @@ class ApiTests(TestCase):
         self.user = User.objects.create_user(username="engineer", password="s3cret-pass-123")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
+
+    def test_model_outage_returns_a_failed_run_and_retry_message(self):
+        with mock.patch("apps.agents.services.backend_for") as backend:
+            backend.return_value.generate.side_effect = InferenceError("internal provider details")
+            response = self.client.post("/api/runs/", {"objective": "Answer this question"}, format="json")
+        self.assertEqual(response.status_code, 503)
+        run = Run.objects.get(pk=response.json()["id"])
+        self.assertEqual(run.status, Run.Status.FAILED)
+        self.assertIsNotNone(run.finished_at)
+        self.assertIn("Mini is online", response.json()["detail"])
+        self.assertNotIn("internal provider details", str(response.json()))
 
     def test_health_is_public_and_reports_backend(self) -> None:
         response = APIClient().get("/api/health/")

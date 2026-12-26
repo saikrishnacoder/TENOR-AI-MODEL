@@ -10,7 +10,7 @@ from django.conf import settings
 from inference.base import Backend, ChatMessage, Generation
 
 from .roles import ROLE_BY_SLUG, role_for
-from .tools import tool_catalogue
+from .tools import tool_catalogue, tool_enabled
 
 _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -137,6 +137,7 @@ def heuristic_plan(objective: str, max_steps: int = 6) -> list[PlannedStep]:
                 "a report file with computed numbers exists",
             )
         )
+    steps = [step for step in steps if tool_enabled(step.tool)]
     if not steps:
         steps.append(
             PlannedStep(1, "Answer the request", "orchestrator", "finish", objective, "final answer given")
@@ -187,7 +188,7 @@ class Planner:
                 continue
             tool = str(item.get("tool") or "").strip()
             allowed = role_for(agent_slug).tools
-            if tool and tool not in allowed:
+            if tool and (tool not in allowed or not tool_enabled(tool)):
                 tool = ""
             steps.append(
                 PlannedStep(

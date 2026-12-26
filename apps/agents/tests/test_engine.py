@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 
@@ -75,6 +76,7 @@ class EngineTests(TestCase):
         self.assertEqual(reloaded.status, Run.Status.SUCCEEDED)
         self.assertEqual(reloaded.steps.get(index=1).status, Step.Status.DONE)
 
+    @override_settings(DEBUG=True, ON_VERCEL=False, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=True)
     def test_self_correction_retries_after_a_failure(self) -> None:
         run = self.make_run("Run a python script that prints the answer")
         backend = ScriptedBackend([
@@ -117,6 +119,21 @@ class EngineTests(TestCase):
         self.assertEqual(step.retries, 1)
         self.assertEqual(step.tool_calls.count(), 2)
         self.assertIn("42", step.output)
+
+    @override_settings(DEBUG=False, ON_VERCEL=True, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=True)
+    def test_saved_approval_cannot_enable_a_disabled_tool(self):
+        for tool in ("python", "shell"):
+            with self.subTest(tool=tool), patch("apps.agents.tools.subprocess.run") as launch:
+                run = self.make_run()
+                step = Step.objects.create(run=run, index=1, title="Saved step", agent_slug="coding")
+                call = ToolCall.objects.create(step=step, tool=tool, args={}, status=ToolCall.Status.PENDING)
+                Approval.objects.create(run=run, tool_call=call, status=Approval.Status.APPROVED)
+                result = RunEngine(run, ScriptedBackend([])).resume()
+                self.assertEqual(result.status, Run.Status.FAILED)
+                call.refresh_from_db()
+                self.assertEqual(call.status, ToolCall.Status.REJECTED)
+                self.assertIn("disabled", call.error)
+                launch.assert_not_called()
 
     def test_rejected_approval_makes_the_agent_choose_another_path(self) -> None:
         run = self.make_run("Explain the policy without writing files")

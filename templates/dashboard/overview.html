@@ -30,7 +30,7 @@
       <p class="muted">Check the configured model, service address and inference key before starting a run.</p>
       {% else %}
       <h2>Start a run</h2>
-      <p class="muted small">The orchestrator plans, delegates to specialist agents, uses sandboxed tools and asks before anything risky.</p>
+      <p class="muted small">Agents plan each step and request approval for actions such as writing files.</p>
       <form method="post" action="{% url 'dashboard:run_create' %}" class="stack">
         {% csrf_token %}
         <label for="objective">Objective</label>

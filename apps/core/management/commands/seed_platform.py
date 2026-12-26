@@ -26,14 +26,14 @@ an approval and resume in another process without losing work.
 
 ## Tool policy
 `auto` tools (read_file, list_files, knowledge_search, memory_recall) run without
-approval. `ask` tools (write_file, shell, python, sql_query, http_fetch) pause the
+approval. `ask` tools (write_file, sql_query, http_fetch) pause the
 run until a human approves. `deny` patterns include recursive deletes outside the
 workspace, secret files and piping downloads into a shell.
 
-## Sandbox
-Tool processes run with the run workspace as their working directory, a 60 second
-timeout, a stripped environment and a 20k output cap. Production deployments
-should additionally run workers in a container without network egress.
+## Tool execution
+Hosted workers disable shell and Python tool calls, including approved calls.
+Private development workers can opt into these tools. Commands then run with
+the worker account's filesystem and network permissions.
 
 ## Memory
 Short-term memory holds the active conversation and expires after 24 hours.

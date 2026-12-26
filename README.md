@@ -1,29 +1,26 @@
 # Autonomous Intelligence Platform
 
-A self-hosted platform for running autonomous AI agents on open-weight language
-models. Django is the control plane; model inference, planning, tool execution and memory run in
-plain Python packages that do not import Django, so the same engine runs in a worker, in a test, or
-on a GPU box.
+A Django account dashboard and control plane connected to Mini AI Engine, a
+separate service that runs open-weight models. The account-facing data belongs
+to Django; Mini serves inference and also includes a separate local operator
+workbench.
 
 Everything works without a paid API: the default backend runs a local Hugging Face checkpoint
 (Qwen 2.5 0.5B Instruct by default) on CPU or GPU. Ollama and OpenAI-compatible servers are
 optional backends.
 
-```
-User ──► Django + DRF ──► RunEngine ──► Planner ──► Agents ──► Tools (sandboxed)
-              │                 │                         │
-              │                 ├── Memory (short/long/knowledge)
-              │                 └── Approvals (human-in-the-loop)
-              └── Channels / REST / dashboard
-```
+See the [system architecture and data ownership map](docs/ARCHITECTURE.md) for
+the canonical diagram and the boundary between Django and Mini.
 
 ## What it actually does
 
 - **Plans** an objective into ordered steps with a local LLM, and falls back to a deterministic
   planner when the model output is not valid JSON.
-- **Executes** each step with sandboxed tools: file read/write inside the run workspace, a
-  subprocess Python/shell tool with timeout and output caps, SQL against an allow-listed
-  connection, HTTP fetch, knowledge search, memory recall and a `finish` tool.
+- **Executes** each step with policy-controlled tools: file read/write inside the run workspace,
+  read-only SQL, HTTP fetch, knowledge search, memory recall and a `finish` tool.
+  Shell and Python execution are disabled by default and unavailable in production.
+  On a private development machine, `AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=true` with
+  Django debug mode enables them with the worker account's filesystem and network access.
 - **Gates risky actions**: every tool has a policy (`auto`, `ask`, `deny`). `ask` persists the exact
   `ToolCall` as an `Approval`; the run pauses and resumes from that step in another process once a
   human approves.
@@ -68,9 +65,12 @@ python manage.py migrate && python manage.py seed_platform
 
 ## Vercel dashboard
 
-The root Vercel project serves the Django dashboard and REST API. The separate
-[Mini Studio](mini-ai-model/README.md) runs on the machine that hosts the model.
-The Vercel function excludes local model weights and training dependencies.
+The root Vercel project serves the Django dashboard and REST API. Django sends
+inference requests to Mini; it does not use Mini Studio as its account UI.
+Mini Studio is a separate local operator workbench. Its conversations, memory,
+knowledge, training and evaluation records do not sync to Django. The Vercel
+function excludes local model weights and training dependencies. See the
+[architecture ownership map](docs/ARCHITECTURE.md).
 
 Follow the [Vercel setup guide](VERCEL_DEPLOYMENT.md) to configure a signing key,
 PostgreSQL and a reachable inference service. Until a database is connected,
@@ -90,7 +90,7 @@ connect it through a named tunnel; see [FREE_STUDENT_DEPLOYMENT.md](FREE_STUDENT
 | `AI_EMBEDDING_BACKEND` | `auto` | `auto`, `sentence-transformers` or `hashing` |
 | `AI_MAX_TOKENS` | `1024` | decode budget per model call |
 | `AI_ALLOW_SCRIPTED` | `false` | allow the deterministic test backend (never in production) |
-| `AI_WORKSPACE_ROOT` | `data/workspaces` | sandbox root for run file tools |
+| `AI_WORKSPACE_ROOT` | `data/workspaces` | root folder for run file tools |
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | dev defaults | Django settings |
 
 ## API sketch
@@ -107,7 +107,8 @@ curl -X POST -H "Authorization: Token $TOKEN" -H "Content-Type: application/json
   http://127.0.0.1:8000/api/approvals/1/decide/
 ```
 
-Full endpoint list: [docs/API.md](docs/API.md).
+The root Django endpoint registry is in [apps/api/urls.py](apps/api/urls.py).
+Mini's separate API is documented in [mini-ai-model/docs/api.md](mini-ai-model/docs/api.md).
 
 ## Tests
 
@@ -149,4 +150,5 @@ cp .env.example .env        # set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
 docker compose up --build   # db + redis + web (daphne) + celery worker + nginx
 ```
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See the [Vercel guide](VERCEL_DEPLOYMENT.md), [RunPod guide](RUNPOD_DEPLOYMENT.md),
+and [system architecture](docs/ARCHITECTURE.md).

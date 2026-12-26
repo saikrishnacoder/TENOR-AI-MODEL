@@ -24,7 +24,7 @@ In local-only mode the dashboard supports sign-in, knowledge, memory, dataset re
 For an existing database, dedicate a private schema and separate roles to this app. For example, set `DATABASE_SCHEMA=tenor_ai` and give both roles a search path containing only `tenor_ai`. Django checks the effective schema and search path when it connects. Keep this schema out of public data APIs and revoke access for unrelated roles.
 
 1. From a trusted maintenance environment, run `python manage.py migrate --noinput` with a migration role that owns only this application's objects. Public accounts are created at `/accounts/create/`; reserve staff and superuser flags for trusted maintenance operators.
-2. Grant the runtime login schema usage, application data access, sequence usage and the session and authentication permissions it needs. Keep schema creation, role management and account provisioning separate. Disable the migration login after maintenance. Never put its credentials on Vercel.
+2. Grant the runtime login schema usage, application data access, sequence usage and session access. For the existing `tenor_ai` schema, apply [the public signup grants](scripts/postgres_public_signup.sql) in one transaction as the PostgreSQL project administrator. The script uses the existing table owner's role for the table changes, then restores the role membership. The runtime can create inactive standard accounts. Staff provisioning uses a separate role.
 3. With the runtime login and production settings, run `python manage.py check_launch`. This checks migrations, an active account, the model policy and the selected service mode. Run it again after maintenance.
 
 ## Always-on RunPod inference

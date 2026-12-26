@@ -67,6 +67,15 @@ class RunViewSet(viewsets.ModelViewSet):
     serializer_class = RunSerializer
     permission_classes = [IsAuthenticated]
 
+    def _run_response(self, run, success_status):
+        run.refresh_from_db()
+        data = self.get_serializer(run).data
+        if run.status == Run.Status.FAILED and RunEvent.objects.filter(
+            run=run, event_type="run_failed", payload__code="inference_unavailable",
+        ).exists():
+            return Response({**data, "detail": run.error}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(data, status=success_status)
+
     def create(self, request, *args, **kwargs):
         payload = RunCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
@@ -86,9 +95,7 @@ class RunViewSet(viewsets.ModelViewSet):
         short_term_memory_for(run, user=request.user)
         run.record_event("run_created", objective=run.objective[:200])
         execute_run_task.delay(run.pk)
-        run.refresh_from_db()
-        serializer = self.get_serializer(run)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return self._run_response(run, status.HTTP_201_CREATED)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -107,8 +114,7 @@ class RunViewSet(viewsets.ModelViewSet):
         if run.status != Run.Status.AWAITING_APPROVAL:
             return Response({"detail": f"run is {run.status}, not awaiting approval"}, status=status.HTTP_409_CONFLICT)
         resume_run_task.delay(run.pk)
-        run.refresh_from_db()
-        return Response(self.get_serializer(run).data)
+        return self._run_response(run, status.HTTP_200_OK)
 
     @action(detail=True, methods=["get"])
     def events(self, request, pk=None):

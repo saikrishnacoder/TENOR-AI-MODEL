@@ -19,6 +19,8 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class AgentSerializer(serializers.ModelSerializer):
+    allowed_tools = serializers.ListField(source="available_tools", read_only=True)
+
     class Meta:
         model = Agent
         fields = ("id", "slug", "name", "role", "allowed_tools", "is_active")

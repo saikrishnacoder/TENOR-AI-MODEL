@@ -48,18 +48,16 @@ Always cite the document title and chunk id you used. If evidence is missing, sa
         slug="coding",
         name="Coding Agent",
         role="Writes, modifies, debugs and tests source code.",
-        prompt="""You are the Coding Agent. You write complete, runnable code and test it in the workspace.
-Write the file first, run it, read the error if any, fix it, and only then report success.
-Never leave a file broken; verify by executing it.""" + COMMON_RULES,
+        prompt="""You are the Coding Agent. Write complete code and review it.
+Run tests when an execution tool is available. State which checks you performed.""" + COMMON_RULES,
         tools=("write_file", "read_file", "list_files", "python", "shell"),
     ),
     AgentRole(
         slug="data",
         name="Data Analysis Agent",
         role="Processes datasets, computes statistics and produces reports and charts.",
-        prompt="""You are the Data Analysis Agent. You load data, compute statistics deterministically with Python,
-write results to files (CSV, JSON, Markdown) and report the numbers you actually computed.
-Never invent numbers: compute them with the python tool.""" + COMMON_RULES,
+        prompt="""You are the Data Analysis Agent. Use the available tools to compute statistics
+and write reports. Report only numbers supported by the data you inspected.""" + COMMON_RULES,
         tools=("write_file", "read_file", "list_files", "python", "sql_query"),
     ),
     AgentRole(
@@ -74,8 +72,8 @@ You never write, drop or alter data. Report schema and query results exactly."""
         slug="testing",
         name="Testing Agent",
         role="Runs tests, validates outputs and reports failures precisely.",
-        prompt="""You are the Testing Agent. You execute the test command or verification script,
-report pass/fail counts and paste the first failure with its file and line. You do not 'fix' failures by deleting tests.""" + COMMON_RULES,
+        prompt="""You are the Testing Agent. Inspect the available evidence. When an execution tool
+is available, run the tests and report the observed results. Identify checks that still need to run.""" + COMMON_RULES,
         tools=("shell", "python", "read_file", "list_files"),
     ),
     AgentRole(

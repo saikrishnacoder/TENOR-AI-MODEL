@@ -1,7 +1,6 @@
-"""Tool layer: sandboxed file, shell, Python, SQL, HTTP and knowledge tools.
+"""Workspace file, SQL, HTTP, knowledge and optional development tools.
 
-Every tool runs inside the run's workspace, returns bounded output and declares
-a policy tier:
+Each tool declares a policy tier:
 
 - ``auto``  safe and read-only, executed immediately
 - ``ask``   mutates state or leaves the workspace, needs human approval
@@ -26,6 +25,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+
+from django.conf import settings
 
 AUTO = "auto"
 ASK = "ask"
@@ -213,6 +214,7 @@ def resolve_shell() -> list[str]:
 
 
 def shell(ctx: ToolContext, command: str) -> ToolResult:
+    require_tool_enabled("shell")
     def run() -> ToolResult:
         allowed, reason = review_command(command)
         if not allowed:
@@ -244,6 +246,7 @@ def shell(ctx: ToolContext, command: str) -> ToolResult:
 
 
 def python_exec(ctx: ToolContext, code: str) -> ToolResult:
+    require_tool_enabled("python")
     def run() -> ToolResult:
         workspace = ctx.workspace.resolve()
         workspace.mkdir(parents=True, exist_ok=True)
@@ -360,14 +363,14 @@ _TOOLS: dict[str, ToolSpec] = {
     ),
     "shell": ToolSpec(
         "shell",
-        "Run a bash command in the sandboxed workspace (no network, 60s timeout).",
+        "Run a local development command with the worker account's permissions.",
         {"command": {"type": "string"}},
         ASK,
         shell,
     ),
     "python": ToolSpec(
         "python",
-        "Execute a Python script inside the workspace; stdout/stderr are returned.",
+        "Run a local development Python script with the worker account's permissions.",
         {"code": {"type": "string"}},
         ASK,
         python_exec,
@@ -409,24 +412,31 @@ _TOOLS: dict[str, ToolSpec] = {
     ),
 }
 
-# Tools that only the tests may call
-_TEST_TOOLS = {"scripted"}
+def tool_enabled(name: str) -> bool:
+    if name in {"shell", "python"}:
+        return settings.DEBUG and not settings.ON_VERCEL and settings.AI_ALLOW_LOCAL_SUBPROCESS_TOOLS
+    return name in _TOOLS
+
+
+def require_tool_enabled(name: str) -> None:
+    if not tool_enabled(name):
+        if name in _TOOLS:
+            raise ToolError(f"{name} execution is disabled on this service")
+        raise ToolError(f"unknown tool: {name}")
 
 
 def tool_registry() -> dict[str, ToolSpec]:
-    return dict(_TOOLS)
+    return {name: spec for name, spec in _TOOLS.items() if tool_enabled(name)}
 
 
 def get_tool(name: str) -> ToolSpec:
-    spec = _TOOLS.get(name)
-    if spec is None:
-        raise ToolError(f"unknown tool: {name}")
-    return spec
+    require_tool_enabled(name)
+    return _TOOLS[name]
 
 
 def tool_catalogue(names: list[str] | None = None) -> list[dict]:
-    specs = _TOOLS.values()
-    if names:
+    specs = tool_registry().values()
+    if names is not None:
         specs = [spec for spec in specs if spec.name in names]
     return [spec.schema() for spec in specs]
 
