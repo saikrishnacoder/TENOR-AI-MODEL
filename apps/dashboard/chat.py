@@ -4,10 +4,12 @@ from __future__ import annotations
 from django import forms
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.db import DatabaseError
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
+from apps.core.chat_limits import reserve_chat
 from apps.core.inference import backend_for, inference_readiness
 from apps.core.model_policy import inference_unavailable
 from inference.base import ChatMessage, InferenceError, InferenceRateLimited
@@ -38,6 +40,25 @@ def conversation(turns, prompt):
     return messages
 
 
+def generate_reply(account_id, turns, prompt):
+    try:
+        retry_after = reserve_chat(account_id)
+    except DatabaseError:
+        return None, 503, "Chat is temporarily unavailable. Please try again.", None
+    if retry_after is not None:
+        return None, 429, f"Your account has reached its chat limit. Try again in {retry_after} seconds.", retry_after
+
+    try:
+        reply = backend_for().generate(conversation(turns, prompt), max_tokens=256)
+        if not reply.text.strip():
+            raise InferenceError("The model returned an empty response")
+    except InferenceRateLimited as exc:
+        return None, 429, "Chat is busy. Wait a moment and try again.", exc.retry_after
+    except InferenceError:
+        return None, 503, "The model service is unavailable. Try again when Mini is online.", None
+    return reply.text.strip()[:4000], 200, "", None
+
+
 @never_cache
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -55,19 +76,9 @@ def chat(request):
             status = 400
         else:
             prompt = form.cleaned_data["prompt"]
-            try:
-                reply = backend_for().generate(conversation(turns, prompt), max_tokens=256)
-                if not reply.text.strip():
-                    raise InferenceError("The model returned an empty response")
-            except InferenceRateLimited as exc:
-                status = 429
-                retry_after = exc.retry_after
-                error = "Chat is busy. Wait a moment and try again."
-            except InferenceError:
-                status = 503
-                error = "The model service is unavailable. Try again when Mini is online."
-            else:
-                request.session[SESSION_KEY] = (turns + [[prompt, reply.text.strip()[:4000]]])[-MAX_TURNS:]
+            reply, status, error, retry_after = generate_reply(request.user.pk, turns, prompt)
+            if reply is not None:
+                request.session[SESSION_KEY] = (turns + [[prompt, reply]])[-MAX_TURNS:]
                 return redirect("dashboard:chat")
     response = render(request, "dashboard/chat.html", {
         "form": form,

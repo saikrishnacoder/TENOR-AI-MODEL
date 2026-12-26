@@ -70,16 +70,11 @@ jobs:
       - name: System check
         run: python manage.py check
       - name: Tests (SQLite)
-        run: >
-          python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory
-          apps.training apps.evaluation apps.dashboard apps.registry
-          --settings=aiplatform.test_settings
+        run: python manage.py test --noinput --settings=aiplatform.test_settings
       - name: Migrations and tests (PostgreSQL)
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/aiplatform
         run: |
           python manage.py migrate --noinput
           python manage.py check --database default
-          python manage.py test apps.agents.tests apps.api apps.knowledge apps.memory \
-            apps.training apps.evaluation apps.dashboard apps.registry \
-            --settings=aiplatform.test_settings
+          python manage.py test --noinput --settings=aiplatform.test_settings

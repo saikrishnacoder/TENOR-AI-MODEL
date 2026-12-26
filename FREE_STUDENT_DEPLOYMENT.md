@@ -74,6 +74,14 @@ message in **Chat**. **Runs** still handles agent tasks. When the host sleeps
 or loses its connection, the health endpoint returns HTTP 503 and the Chat page
 reports unavailability. The dashboard and database can stay online.
 
+The **Mini health monitor** workflow checks this same deployed route every
+15 minutes. It retries a failed check twice and shows the database and Mini
+status in the GitHub Actions run summary. It uses the public readiness route
+and needs no inference key or other secret. A failed run means the production
+dashboard did not confirm model readiness. You can also run it manually from
+the repository's **Actions** tab. GitHub may delay scheduled runs and may
+disable schedules after 60 days without repository activity.
+
 ## Student offers and their limits
 
 - Azure for Students currently includes $100 in Azure credit with no card at

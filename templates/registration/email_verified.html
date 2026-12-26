@@ -5,11 +5,21 @@
   <h1>Email verified</h1>
   <p class="card" role="status">Your email is verified. You can now <a href="{% url 'login' %}">sign in</a>.</p>
 {% elif valid_token %}
-  <h1>Confirm your email address</h1>
-  <p class="muted">Confirm that you can access this email address to activate the account.</p>
+  {% if password_form %}
+    <h1>Choose your password</h1>
+    <p class="muted">Set a password to verify your email and activate your account.</p>
+  {% else %}
+    <h1>Confirm your email address</h1>
+    <p class="muted">Confirm this email so you can use it for account recovery.</p>
+  {% endif %}
   <form method="post" class="card stack" style="max-width:420px">
     {% csrf_token %}
-    <button class="btn primary" type="submit">Verify email address</button>
+    {% if password_form %}
+      {{ password_form.as_p }}
+      <button class="btn primary" type="submit">Set password and activate</button>
+    {% else %}
+      <button class="btn primary" type="submit">Verify email address</button>
+    {% endif %}
   </form>
 {% else %}
   <h1>Verification link expired or invalid</h1>

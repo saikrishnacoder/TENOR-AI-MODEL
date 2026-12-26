@@ -2,6 +2,6 @@
 {% block title %}Verify your email{% endblock %}
 {% block content %}
 <h1>Check your email</h1>
-<p class="card" role="status">We sent a verification link to {{ email }}. Open it to activate your TENOR AI account. The link expires in 24 hours.</p>
+<p class="card" role="status">We sent a verification link to {{ email }}. Open it to choose your password and activate your TENOR AI account. The link expires in 24 hours.</p>
 <p class="small muted">If it does not arrive, <a href="{% url 'verification_resend' %}">request another verification email</a>.</p>
 {% endblock %}

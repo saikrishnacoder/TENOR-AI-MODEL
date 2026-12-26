@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 
 from apps.core.models import AuditEvent
@@ -13,40 +14,83 @@ from apps.dashboard.auth_views import verification_token
     DEFAULT_FROM_EMAIL="TENOR AI <noreply@example.com>",
 )
 class AccountCreationTests(TestCase):
+    owner_password = "Owner-secure-password-495!"
+
     def post_signup(self, **overrides):
         data = {
             "username": "new-operator",
-            "password1": "Secure-example-284!",
-            "password2": "Secure-example-284!",
             "email": "new-operator@example.com",
         }
         data.update(overrides)
         return self.client.post("/accounts/create/", data)
 
+    def activate(self, path, password=None):
+        password = password or self.owner_password
+        return self.client.post(path, {"new_password1": password, "new_password2": password})
+
     def test_public_registration_requires_email_verification_before_login(self):
+        signup = self.client.get("/accounts/create/")
+        self.assertNotContains(signup, 'type="password"')
         response = self.post_signup()
 
         self.assertContains(response, "Check your email")
         self.assertIn("no-store", response["Cache-Control"])
         user = User.objects.get(username="new-operator")
         self.assertFalse(user.is_active)
+        self.assertFalse(user.has_usable_password())
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["new-operator@example.com"])
         self.assertFalse(self.client.get("/").wsgi_request.user.is_authenticated)
 
     def test_verification_link_activates_account_and_records_verified_email(self):
-        self.post_signup()
+        supplied_at_signup = "Ignored-signup-password-284!"
+        self.post_signup(password1=supplied_at_signup, password2=supplied_at_signup)
         link = next(line for line in mail.outbox[0].body.splitlines() if "/accounts/verify/" in line)
 
         preview = self.client.get(link)
-        self.assertContains(preview, "Confirm your email address")
-        self.assertFalse(User.objects.get(username="new-operator").is_active)
-        response = self.client.post(preview.request["PATH_INFO"])
+        self.assertContains(preview, "Choose your password")
+        path = preview.request["PATH_INFO"]
+        self.assertContains(self.client.post(path), "This field is required")
+        user = User.objects.get(username="new-operator")
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.has_usable_password())
+        response = self.activate(path)
 
         self.assertContains(response, "Email verified")
-        user = User.objects.get(username="new-operator")
+        user.refresh_from_db()
         self.assertTrue(user.is_active)
+        self.assertFalse(self.client.login(username=user.username, password=supplied_at_signup))
+        self.assertTrue(self.client.login(username=user.username, password=self.owner_password))
         self.assertTrue(AuditEvent.objects.filter(actor=user, action="auth.email_verified").exists())
+
+    def test_legacy_pending_account_replaces_its_original_password(self):
+        original = "Legacy-signup-password-284!"
+        user = User.objects.create_user("legacy", "legacy@example.com", original, is_active=False)
+        self.client.post("/accounts/verify/", {"email": user.email})
+        link = next(line for line in mail.outbox[0].body.splitlines() if "/accounts/verify/" in line)
+        self.assertContains(self.activate(link), "Email verified")
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertFalse(user.check_password(original))
+        self.assertTrue(user.check_password(self.owner_password))
+
+    def test_duplicate_email_is_rejected_by_the_form_and_database(self):
+        self.post_signup()
+        response = self.post_signup(username="another-user", email=" NEW-OPERATOR@EXAMPLE.COM ")
+        self.assertContains(response, "An account already uses this email")
+        self.assertEqual(len(mail.outbox), 1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.create(username="direct-duplicate", email=" NEW-OPERATOR@EXAMPLE.COM ")
+        User.objects.create(username="no-email")
+        User.objects.create(username="another-no-email")
+
+    def test_duplicate_claim_after_form_validation_returns_a_form_error(self):
+        self.post_signup()
+        with patch("apps.dashboard.auth_views.PublicSignupForm.clean_email", return_value="NEW-OPERATOR@EXAMPLE.COM"):
+            response = self.post_signup(username="concurrent-user")
+        self.assertContains(response, "An account already uses this email")
+        self.assertFalse(User.objects.filter(username="concurrent-user").exists())
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_unverified_signup_cannot_receive_password_reset(self):
         self.post_signup()
@@ -68,8 +112,10 @@ class AccountCreationTests(TestCase):
         self.post_signup()
         user = User.objects.get(username="new-operator")
         path = f"/accounts/verify/{verification_token(user)}/"
-        self.assertContains(self.client.post(path), "Email verified")
-        self.assertContains(self.client.post(path), "Email verified")
+        self.assertContains(self.activate(path), "Email verified")
+        self.assertContains(self.activate(path, "Attempted-second-password-284!"), "Verification link expired or invalid")
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(self.owner_password))
         self.assertEqual(AuditEvent.objects.filter(actor=user, action="auth.email_verified").count(), 1)
 
         User.objects.filter(pk=user.pk).update(is_active=False)

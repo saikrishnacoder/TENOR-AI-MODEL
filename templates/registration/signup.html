@@ -2,7 +2,7 @@
 {% block title %}Create operator account{% endblock %}
 {% block content %}
 <h1>Create your account</h1>
-<p class="muted">Create an account to use TENOR AI. Use an email address you can access so you can reset your password later.</p>
+<p class="muted">Enter a username and an email address you can access. The email link lets you choose a password and finish creating your account.</p>
 {% if signup_unavailable %}
   <p class="card" role="status">Account creation is unavailable right now. Please try again later.</p>
 {% elif signup_email_unavailable %}
@@ -19,4 +19,5 @@
   </form>
 {% endif %}
 <p class="small muted">Already have an account? <a href="{% url 'login' %}">Sign in</a>.</p>
+<p class="small muted">Waiting for a link? <a href="{% url 'verification_resend' %}">Request a verification email</a>.</p>
 {% endblock %}

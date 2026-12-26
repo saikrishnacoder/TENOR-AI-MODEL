@@ -1,9 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase, override_settings
+from django.db import DatabaseError, connection
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 
 from apps.agents.models import Run
+from apps.core.chat_limits import CHAT_ACTION, reserve_chat
+from apps.core.models import AuditEvent
 from inference.base import Generation, InferenceError, InferenceRateLimited
 
 
@@ -62,3 +69,60 @@ class DirectChatTests(TestCase):
             response = self.client.post("/chat/", {"prompt": "Should stay local"})
         self.assertContains(response, "Open local Studio", status_code=503)
         backend.assert_not_called()
+
+    @override_settings(CHAT_ACCOUNT_LIMIT=1, CHAT_ACCOUNT_WINDOW_SECONDS=60)
+    def test_chat_limit_is_shared_across_sessions_and_releases_on_expiry(self):
+        same_account = Client()
+        same_account.force_login(self.user)
+        different_account = Client()
+        different_account.force_login(User.objects.create_user("separate-account"))
+
+        backend = Mock()
+        backend.generate.return_value = Generation("Done")
+        with patch("apps.dashboard.chat.backend_for", return_value=backend):
+            self.assertEqual(self.client.post("/chat/", {"prompt": "First"}).status_code, 302)
+            limited = same_account.post("/chat/", {"prompt": "Keep this draft"})
+            self.assertContains(limited, "account has reached its chat limit", status_code=429)
+            self.assertContains(limited, "Keep this draft", status_code=429)
+            self.assertIn(int(limited["Retry-After"]), range(1, 61))
+            self.assertEqual(AuditEvent.objects.filter(action=CHAT_ACTION, actor=self.user).count(), 1)
+            self.assertEqual(backend.generate.call_count, 1)
+            self.assertEqual(different_account.post("/chat/", {"prompt": "Different account"}).status_code, 302)
+
+            AuditEvent.objects.filter(action=CHAT_ACTION, actor=self.user).update(
+                created_at=timezone.now() - timedelta(seconds=61),
+            )
+            self.assertEqual(same_account.post("/chat/", {"prompt": "Allowed again"}).status_code, 302)
+        self.assertEqual(backend.generate.call_count, 3)
+
+    def test_chat_stops_before_inference_when_quota_storage_fails(self):
+        with (
+            patch("apps.dashboard.chat.reserve_chat", side_effect=DatabaseError("database detail")),
+            patch("apps.dashboard.chat.backend_for") as backend,
+        ):
+            response = self.client.post("/chat/", {"prompt": "Keep this draft"})
+        self.assertContains(response, "Chat is temporarily unavailable", status_code=503)
+        self.assertContains(response, "Keep this draft", status_code=503)
+        self.assertNotContains(response, "database detail", status_code=503)
+        backend.assert_not_called()
+
+
+@override_settings(CHAT_ACCOUNT_LIMIT=2, CHAT_ACCOUNT_WINDOW_SECONDS=60)
+class ChatBudgetConcurrencyTests(TransactionTestCase):
+    def test_parallel_postgres_requests_cannot_exceed_one_accounts_budget(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("Uses PostgreSQL row locking across concurrent connections")
+        user = User.objects.create_user("concurrent-chat-account")
+        start = Barrier(4, timeout=10)
+
+        def reserve():
+            try:
+                start.wait()
+                return reserve_chat(user.pk)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(lambda _: reserve(), range(4)))
+        self.assertEqual(results.count(None), 2)
+        self.assertEqual(AuditEvent.objects.filter(action=CHAT_ACTION, actor=user).count(), 2)

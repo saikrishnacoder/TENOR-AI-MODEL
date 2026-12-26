@@ -92,7 +92,7 @@ class LoginLimitMiddleware(MiddlewareMixin):
     def process_view(self, request, view_func, view_args, view_kwargs):
         route_fields = {
             "login": (ACTION, "username", "password", "login", "sign_in"),
-            "account_create": (SIGNUP_ACTION, "email", "password1", "signup", "signup"),
+            "account_create": (SIGNUP_ACTION, "email", "username", "signup", "signup"),
             "verification_resend": (SIGNUP_ACTION, "email", "email", "verification_resend", "email"),
             "password_reset": (PASSWORD_RESET_ACTION, "email", "email", "password_reset_form", "email"),
         }

@@ -50,12 +50,12 @@ python manage.py runserver                         # http://127.0.0.1:8000/
 The server loads `data/models/qwen2.5-0.5b-instruct` when present, otherwise downloads the
 checkpoint on first use. Dashboard: `/`. API: `/api/`.
 
-The sign-in page links to `/accounts/create/` for public account creation. Signup sends
-a 24-hour email verification link; `/accounts/verify/` can resend it. Password recovery
-is available only after the address has been verified. Accounts require a unique username,
-email address, and password. Each account sees its own runs,
-documents, memories, and training data; model catalogs are shared. Model management and
-evaluations are reserved for staff.
+The sign-in page links to `/accounts/create/` for public account creation. Signup starts
+with a unique username and email address. The inbox owner chooses the password through
+a 24-hour verification link. The `/accounts/verify/` page can send a replacement link.
+Password recovery requires a verified email address. Each account sees its own runs,
+documents, memories, and training data. Model catalogs are shared, and staff manage
+models and evaluations.
 Configure SMTP with `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
 `EMAIL_USE_SSL` or `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` to enable password recovery.
 

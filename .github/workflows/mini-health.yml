@@ -1,0 +1,21 @@
+name: Mini health monitor
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check production Mini readiness through Django
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 scripts/check_mini_health.py https://tenor-ai-model-kappa.vercel.app/api/health/ | tee -a "$GITHUB_STEP_SUMMARY"

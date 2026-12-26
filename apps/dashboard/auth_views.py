@@ -5,17 +5,20 @@ import logging
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import PasswordChangeForm, PasswordResetForm, SetPasswordForm, UserCreationForm
+from django.contrib.auth.forms import PasswordChangeForm, PasswordResetForm, SetPasswordForm, UsernameField
 from django.contrib.auth.models import User
 from django.contrib.auth.views import PasswordResetView
 from django.core import signing
 from django.core.mail import send_mail
-from django.db import ProgrammingError, transaction
+from django.db import IntegrityError, ProgrammingError, transaction
+from django.db.models import Value
+from django.db.models.functions import Lower, Trim
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
 from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from apps.core.models import AuditEvent
@@ -24,6 +27,11 @@ logger = logging.getLogger(__name__)
 EMAIL_VERIFICATION_SALT = "tenor.accounts.email-verification.v1"
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24
 EMAIL_VERIFIED_ACTION = "auth.email_verified"
+EMAIL_IN_USE = "An account already uses this email. Sign in or request a new verification link."
+
+
+def accounts_with_email(email: str):
+    return User.objects.alias(email_key=Lower(Trim("email"))).filter(email_key=Lower(Value(email.strip())))
 
 
 def email_is_verified(user: User) -> bool:
@@ -56,7 +64,8 @@ def send_verification_email(request, user: User) -> bool:
         return bool(send_mail(
             "Verify your TENOR AI email address",
             "Confirm your email address to finish setting up TENOR AI:\n\n"
-            f"{url}\n\nThis link expires in 24 hours. If you did not request this, ignore this email.",
+            f"{url}\n\nFor a new account, use this link to choose your password. "
+            "The link expires in 24 hours. If you did not request it, ignore this email.",
             settings.DEFAULT_FROM_EMAIL,
             [user.email],
             fail_silently=False,
@@ -66,17 +75,24 @@ def send_verification_email(request, user: User) -> bool:
         return False
 
 
-class PublicSignupForm(UserCreationForm):
+class PublicSignupForm(forms.ModelForm):
     email = forms.EmailField(max_length=254)
 
-    class Meta(UserCreationForm.Meta):
+    class Meta:
         model = User
         fields = ("username", "email")
+        field_classes = {"username": UsernameField}
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if User.objects.filter(username__iexact=username).exists():
+            raise self.instance.unique_error_message(User, ("username",))
+        return username
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("This email already has an account. Sign in or reset its password.")
+        if accounts_with_email(email).exists():
+            raise forms.ValidationError(EMAIL_IN_USE)
         return email
 
 
@@ -119,8 +135,19 @@ def account_create(request):
             }, status=503)
         user = form.save(commit=False)
         user.is_active = False
+        user.set_unusable_password()
         try:
-            user.save()
+            with transaction.atomic():
+                user.save()
+        except IntegrityError:
+            # Another request can claim the email after form validation.
+            if accounts_with_email(user.email).exists():
+                form.add_error("email", EMAIL_IN_USE)
+            elif User.objects.filter(username__iexact=user.username).exists():
+                form.add_error("username", user.unique_error_message(User, ("username",)))
+            else:
+                raise
+            return render(request, "registration/signup.html", {"form": form})
         except ProgrammingError as exc:
             if getattr(exc.__cause__, "sqlstate", None) != "42501":
                 raise
@@ -148,8 +175,7 @@ def verification_resend(request):
         if not settings.EMAIL_RECOVERY_ENABLED:
             failed = True
         else:
-            email = form.cleaned_data["email"].strip()
-            user = User.objects.filter(email__iexact=email).first()
+            user = accounts_with_email(form.cleaned_data["email"]).first()
             if user and (user.is_active or awaiting_first_activation(user)) and not email_is_verified(user):
                 send_verification_email(request, user)
             sent = True
@@ -166,10 +192,11 @@ def verification_user(token: str, *, for_update=False) -> User | None:
         current_digest = salted_hmac("tenor.accounts.email", user.email.casefold()).hexdigest()
         if not hmac.compare_digest(payload["email_digest"], current_digest):
             return None
-        # Older pending signup links omit the purpose. They still require a first activation.
-        if not user.is_active and (
-            payload.get("activate", True) is not True or not awaiting_first_activation(user)
-        ):
+        # Legacy links without a purpose can only be used for first activation.
+        requires_activation = not user.is_active
+        if payload.get("activate", True) is not requires_activation:
+            return None
+        if requires_activation and not awaiting_first_activation(user):
             return None
         return user
     except (signing.BadSignature, KeyError, TypeError, ValueError, User.DoesNotExist):
@@ -177,23 +204,23 @@ def verification_user(token: str, *, for_update=False) -> User | None:
 
 
 @never_cache
+@sensitive_post_parameters("new_password1", "new_password2")
 @require_http_methods(["GET", "POST"])
+@transaction.atomic
 def account_verify(request, token: str):
-    verified = False
-    if request.method == "POST":
-        with transaction.atomic():
-            user = verification_user(token, for_update=True)
-            if user is not None:
-                if not user.is_active:
-                    user.is_active = True
-                    user.save(update_fields=["is_active"])
-                if not email_is_verified(user):
-                    AuditEvent.objects.create(actor=user, action=EMAIL_VERIFIED_ACTION, target=user.email)
-                verified = True
-    else:
-        user = verification_user(token)
+    posting = request.method == "POST"
+    user = verification_user(token, for_update=posting)
+    password_form = SetPasswordForm(user, request.POST if posting else None) if user and not user.is_active else None
+    verified = bool(user and posting and (password_form is None or password_form.is_valid()))
+    if verified:
+        if password_form is not None:
+            user = password_form.save(commit=False)
+            user.is_active = True
+            user.save(update_fields=["password", "is_active"])
+        if not email_is_verified(user):
+            AuditEvent.objects.create(actor=user, action=EMAIL_VERIFIED_ACTION, target=user.email)
     return render(request, "registration/email_verified.html", {
-        "verified": verified, "valid_token": user is not None,
+        "verified": verified, "valid_token": user is not None, "password_form": password_form,
     })
 
 
