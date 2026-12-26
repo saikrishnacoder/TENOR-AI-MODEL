@@ -1,8 +1,11 @@
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, override_settings
 
 from apps.core.models import AuditEvent
+from apps.dashboard.auth_views import verification_token
 
 @override_settings(
     EMAIL_RECOVERY_ENABLED=True,
@@ -24,6 +27,7 @@ class AccountCreationTests(TestCase):
         response = self.post_signup()
 
         self.assertContains(response, "Check your email")
+        self.assertIn("no-store", response["Cache-Control"])
         user = User.objects.get(username="new-operator")
         self.assertFalse(user.is_active)
         self.assertEqual(len(mail.outbox), 1)
@@ -60,6 +64,49 @@ class AccountCreationTests(TestCase):
         self.assertContains(response, "Enter a valid email address.")
         self.assertFalse(User.objects.filter(username="new-operator").exists())
 
+    def test_replayed_verification_link_cannot_unlock_a_disabled_account(self):
+        self.post_signup()
+        user = User.objects.get(username="new-operator")
+        path = f"/accounts/verify/{verification_token(user)}/"
+        self.assertContains(self.client.post(path), "Email verified")
+        self.assertContains(self.client.post(path), "Email verified")
+        self.assertEqual(AuditEvent.objects.filter(actor=user, action="auth.email_verified").count(), 1)
+
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        self.assertContains(self.client.post(path), "Verification link expired or invalid")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+        mail.outbox.clear()
+        self.client.post("/accounts/verify/", {"email": user.email})
+        self.assertEqual(mail.outbox, [])
+
+    def test_email_confirmation_for_an_active_user_cannot_unlock_it_later(self):
+        user = User.objects.create_user("operator", "operator@example.com", "Secure-example-284!")
+        path = f"/accounts/verify/{verification_token(user)}/"
+        User.objects.filter(pk=user.pk).update(is_active=False)
+
+        self.assertContains(self.client.post(path), "Verification link expired or invalid")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+    def test_resend_hides_account_status_even_when_mail_delivery_fails(self):
+        self.post_signup()
+        with patch("apps.dashboard.auth_views.send_verification_email", return_value=False) as send:
+            existing = self.client.post("/accounts/verify/", {"email": "new-operator@example.com"})
+            unknown = self.client.post("/accounts/verify/", {"email": "unknown@example.com"})
+        self.assertContains(existing, "If your account needs verification")
+        self.assertContains(unknown, "If your account needs verification")
+        send.assert_called_once()
+
+    @override_settings(SIGNUP_ACCOUNT_LIMIT=1)
+    def test_signup_and_resend_share_an_email_quota_with_the_correct_screen(self):
+        self.post_signup()
+        response = self.client.post("/accounts/verify/", {"email": "NEW-OPERATOR@example.com"})
+        self.assertContains(response, "Too many verification requests", status_code=429)
+        self.assertTemplateUsed(response, "registration/verification_resend.html")
+        self.assertEqual(len(mail.outbox), 1)
+
 
 @override_settings(
     EMAIL_RECOVERY_ENABLED=True,
@@ -92,6 +139,19 @@ class PasswordRecoveryTests(TestCase):
         self.assertRedirects(response, "/accounts/reset/done/", fetch_redirect_response=False)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("new-secure-password-495!"))
+
+    def test_new_address_must_be_verified_before_recovery(self):
+        self.user.email = "replacement@example.com"
+        self.user.save(update_fields=["email"])
+
+        response = self.client.post("/accounts/password_reset/", {"email": self.user.email})
+        self.assertRedirects(response, "/accounts/password_reset/done/", fetch_redirect_response=False)
+        self.assertEqual(mail.outbox, [])
+
+        self.client.post(f"/accounts/verify/{verification_token(self.user)}/")
+        self.client.post("/accounts/password_reset/", {"email": self.user.email})
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
 
 
 @override_settings(EMAIL_RECOVERY_ENABLED=False)

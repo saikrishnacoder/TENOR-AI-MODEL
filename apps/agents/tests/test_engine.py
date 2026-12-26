@@ -191,7 +191,12 @@ class EngineTests(TestCase):
         self.assertIn("14", result.result)
         self.assertFalse(ToolCall.objects.filter(step__run=run).exists())
 
-    @override_settings(ON_VERCEL=True)
+    @override_settings(
+        ON_VERCEL=True,
+        AI_DEFAULT_BACKEND="openai_compatible",
+        AI_DEFAULT_MODEL="qwen2.5-1.5b-instruct-q4_k_m",
+        AI_EMBEDDING_BACKEND="hashing",
+    )
     def test_hosted_knowledge_tool_runs_without_a_writable_workspace(self):
         unusable_root = scratch_dir("ai-engine-root-") / "regular-file"
         unusable_root.touch()

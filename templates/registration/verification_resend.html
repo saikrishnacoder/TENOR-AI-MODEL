@@ -4,8 +4,10 @@
 <h1>Verify your email address</h1>
 {% if email_unavailable %}
   <p class="card" role="alert">Email delivery is unavailable right now. Please try again later.</p>
+{% elif email_limited %}
+  <p class="card" role="alert">Too many verification requests. Wait five minutes before trying again.</p>
 {% elif verification_sent %}
-  <p class="card" role="status">If an unverified account uses that address, we sent a verification link.</p>
+  <p class="card" role="status">If your account needs verification, check your inbox for a link. If it doesn’t arrive, try again later.</p>
 {% else %}
   <p class="muted">Enter your account email and we’ll send a verification link if it needs one.</p>
   <form method="post" class="card stack" style="max-width:420px">

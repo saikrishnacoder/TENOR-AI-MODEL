@@ -77,17 +77,7 @@ def _reserve(account: str, client: str, action: str = ACTION) -> bool:
     return True
 
 
-def _unavailable(request, action: str = ACTION):
-    template = {
-        ACTION: "registration/login.html",
-        SIGNUP_ACTION: "registration/signup.html",
-        PASSWORD_RESET_ACTION: "registration/password_reset_form.html",
-    }[action]
-    message = {
-        ACTION: "sign_in_unavailable",
-        SIGNUP_ACTION: "signup_unavailable",
-        PASSWORD_RESET_ACTION: "email_unavailable",
-    }[action]
+def _unavailable(request, template: str, message: str):
     response = render(
         request, template, {message: True},
         status=503 if request.method == "POST" else 200,
@@ -101,17 +91,19 @@ class LoginLimitMiddleware(MiddlewareMixin):
 
     def process_view(self, request, view_func, view_args, view_kwargs):
         route_fields = {
-            "login": (ACTION, "username", "password", "username"),
-            "account_create": (SIGNUP_ACTION, "username", "password1", "username"),
-            "verification_resend": (SIGNUP_ACTION, "email", "email", "email"),
-            "password_reset": (PASSWORD_RESET_ACTION, "email", "email", "email"),
+            "login": (ACTION, "username", "password", "login", "sign_in"),
+            "account_create": (SIGNUP_ACTION, "email", "password1", "signup", "signup"),
+            "verification_resend": (SIGNUP_ACTION, "email", "email", "verification_resend", "email"),
+            "password_reset": (PASSWORD_RESET_ACTION, "email", "email", "password_reset_form", "email"),
         }
         route = route_fields.get(request.resolver_match.url_name)
         if route is None:
             return None
-        action, identity_field, credential_field, identity_type = route
+        action, identity_field, credential_field, template_name, message_prefix = route
+        template = f"registration/{template_name}.html"
+        unavailable = f"{message_prefix}_unavailable"
         if settings.ON_VERCEL and not settings.DATABASE_URL:
-            return _unavailable(request, action)
+            return _unavailable(request, template, unavailable)
         if request.method != "POST":
             return None
         request.sensitive_post_parameters = "__ALL__"
@@ -119,14 +111,12 @@ class LoginLimitMiddleware(MiddlewareMixin):
         try:
             identity = (
                 forms.EmailField(max_length=254).to_python(raw_identity)
-                if identity_type == "email"
+                if identity_field == "email"
                 else UsernameField(max_length=150).to_python(raw_identity)
             )
         except forms.ValidationError:
             return None
         credential = request.POST.get(credential_field)
-        if action == PASSWORD_RESET_ACTION:
-            credential = raw_identity
         if not identity or not credential:
             return None
         account = _digest("account", identity.casefold())
@@ -135,18 +125,8 @@ class LoginLimitMiddleware(MiddlewareMixin):
             if _reserve(account, client, action):
                 return None
         except DatabaseError:
-            return _unavailable(request, action)
-        template = {
-            ACTION: "registration/login.html",
-            SIGNUP_ACTION: "registration/signup.html",
-            PASSWORD_RESET_ACTION: "registration/password_reset_form.html",
-        }[action]
-        context = {
-            ACTION: {"sign_in_limited": True},
-            SIGNUP_ACTION: {"signup_limited": True},
-            PASSWORD_RESET_ACTION: {"email_limited": True},
-        }[action]
-        response = render(request, template, context, status=429)
+            return _unavailable(request, template, unavailable)
+        response = render(request, template, {f"{message_prefix}_limited": True}, status=429)
         response["Retry-After"] = str(settings.LOGIN_WINDOW_SECONDS)
         add_never_cache_headers(response)
         return response

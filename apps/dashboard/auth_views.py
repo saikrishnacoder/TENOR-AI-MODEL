@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import logging
 import hmac
+import logging
 
 from django import forms
 from django.conf import settings
@@ -15,6 +15,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers
 from django.utils.crypto import salted_hmac
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.core.models import AuditEvent
@@ -22,15 +23,30 @@ from apps.core.models import AuditEvent
 logger = logging.getLogger(__name__)
 EMAIL_VERIFICATION_SALT = "tenor.accounts.email-verification.v1"
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24
+EMAIL_VERIFIED_ACTION = "auth.email_verified"
 
 
 def email_is_verified(user: User) -> bool:
-    return AuditEvent.objects.filter(actor=user, action="auth.email_verified").exists()
+    return bool(user.email) and AuditEvent.objects.filter(
+        actor=user, action=EMAIL_VERIFIED_ACTION, target__iexact=user.email,
+    ).exists()
+
+
+def awaiting_first_activation(user: User) -> bool:
+    return (
+        not user.is_active
+        and user.last_login is None
+        and not (user.is_staff or user.is_superuser)
+        and not AuditEvent.objects.filter(actor=user, action=EMAIL_VERIFIED_ACTION).exists()
+    )
 
 
 def verification_token(user: User) -> str:
     email_digest = salted_hmac("tenor.accounts.email", user.email.casefold()).hexdigest()
-    return signing.dumps({"user_id": user.pk, "email_digest": email_digest}, salt=EMAIL_VERIFICATION_SALT)
+    return signing.dumps(
+        {"user_id": user.pk, "email_digest": email_digest, "activate": not user.is_active},
+        salt=EMAIL_VERIFICATION_SALT,
+    )
 
 
 def send_verification_email(request, user: User) -> bool:
@@ -48,6 +64,7 @@ def send_verification_email(request, user: User) -> bool:
     except Exception:
         logger.exception("Could not send email verification")
         return False
+
 
 class PublicSignupForm(UserCreationForm):
     email = forms.EmailField(max_length=254)
@@ -69,11 +86,7 @@ class VerificationEmailForm(forms.Form):
 
 class VerifiedPasswordResetForm(PasswordResetForm):
     def get_users(self, email):
-        email_field_name = User.get_email_field_name()
-        candidates = User._default_manager.filter(
-            **{f"{email_field_name}__iexact": email, "is_active": True}
-        )
-        return (user for user in candidates if user.has_usable_password() and email_is_verified(user))
+        return (user for user in super().get_users(email) if email_is_verified(user))
 
 
 class SavePasswordOnlyMixin:
@@ -92,6 +105,7 @@ class AccountPasswordChangeForm(SavePasswordOnlyMixin, PasswordChangeForm):
     pass
 
 
+@never_cache
 @require_http_methods(["GET", "POST"])
 def account_create(request):
     if request.user.is_authenticated:
@@ -118,15 +132,13 @@ def account_create(request):
             response = render(request, "registration/signup.html", {
                 "form": form, "signup_email_failed": True,
             }, status=503)
-            add_never_cache_headers(response)
             return response
         return render(request, "registration/verification_sent.html", {"email": user.email})
 
-    response = render(request, "registration/signup.html", {"form": form})
-    add_never_cache_headers(response)
-    return response
+    return render(request, "registration/signup.html", {"form": form})
 
 
+@never_cache
 @require_http_methods(["GET", "POST"])
 def verification_resend(request):
     form = VerificationEmailForm(request.POST or None)
@@ -138,44 +150,51 @@ def verification_resend(request):
         else:
             email = form.cleaned_data["email"].strip()
             user = User.objects.filter(email__iexact=email).first()
-            if user and not email_is_verified(user):
-                sent = send_verification_email(request, user)
-                failed = not sent
-            else:
-                sent = True
-    response = render(request, "registration/verification_resend.html", {
+            if user and (user.is_active or awaiting_first_activation(user)) and not email_is_verified(user):
+                send_verification_email(request, user)
+            sent = True
+    return render(request, "registration/verification_resend.html", {
         "form": form, "verification_sent": sent, "email_unavailable": failed,
     }, status=503 if failed else 200)
-    add_never_cache_headers(response)
-    return response
 
 
-@require_http_methods(["GET", "POST"])
-def account_verify(request, token: str):
+def verification_user(token: str, *, for_update=False) -> User | None:
     try:
         payload = signing.loads(token, salt=EMAIL_VERIFICATION_SALT, max_age=EMAIL_VERIFICATION_MAX_AGE)
-        user = User.objects.get(pk=payload["user_id"])
+        users = User.objects.select_for_update() if for_update else User.objects
+        user = users.get(pk=payload["user_id"])
         current_digest = salted_hmac("tenor.accounts.email", user.email.casefold()).hexdigest()
         if not hmac.compare_digest(payload["email_digest"], current_digest):
-            user = None
-    except (signing.BadSignature, signing.SignatureExpired, KeyError, TypeError, ValueError, User.DoesNotExist):
-        user = None
+            return None
+        # Older pending signup links omit the purpose. They still require a first activation.
+        if not user.is_active and (
+            payload.get("activate", True) is not True or not awaiting_first_activation(user)
+        ):
+            return None
+        return user
+    except (signing.BadSignature, KeyError, TypeError, ValueError, User.DoesNotExist):
+        return None
 
-    verified = bool(user and request.method == "POST")
-    valid_token = bool(user)
-    if verified:
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def account_verify(request, token: str):
+    verified = False
+    if request.method == "POST":
         with transaction.atomic():
-            if not user.is_active:
-                user.is_active = True
-                user.save(update_fields=["is_active"])
-            AuditEvent.objects.get_or_create(
-                actor=user, action="auth.email_verified", target=user.email,
-            )
-    response = render(request, "registration/email_verified.html", {
-        "verified": verified, "valid_token": valid_token, "token": token,
+            user = verification_user(token, for_update=True)
+            if user is not None:
+                if not user.is_active:
+                    user.is_active = True
+                    user.save(update_fields=["is_active"])
+                if not email_is_verified(user):
+                    AuditEvent.objects.create(actor=user, action=EMAIL_VERIFIED_ACTION, target=user.email)
+                verified = True
+    else:
+        user = verification_user(token)
+    return render(request, "registration/email_verified.html", {
+        "verified": verified, "valid_token": user is not None,
     })
-    add_never_cache_headers(response)
-    return response
 
 
 class ConfiguredPasswordResetView(PasswordResetView):
