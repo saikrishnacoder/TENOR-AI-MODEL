@@ -178,3 +178,15 @@ class EngineTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(result.status, Run.Status.FAILED)
         self.assertEqual(run.steps.get(index=1).status, Step.Status.FAILED)
+
+    def test_reply_with_empty_tool_uses_the_repair_attempt(self):
+        run = self.make_run("Answer with the sum of eight and six")
+        backend = ScriptedBackend([
+            plan_json([{"title": "Answer directly", "agent": "orchestrator", "tool": "", "input": run.objective}]),
+            action_json(thought="No tool needed", tool="", args={}),
+            action_json(final="The answer is 14."),
+        ])
+        result = RunEngine(run, backend).start()
+        self.assertEqual(result.status, Run.Status.SUCCEEDED)
+        self.assertIn("14", result.result)
+        self.assertFalse(ToolCall.objects.filter(step__run=run).exists())

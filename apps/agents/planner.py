@@ -53,7 +53,7 @@ def normalise_action(data: dict | None) -> dict:
     if isinstance(tool, str) and tool.strip():
         action["tool"] = tool.strip()
         action["args"] = args if isinstance(args, dict) else {}
-    return action
+    return action if "final" in action or "tool" in action else {}
 
 
 @dataclass

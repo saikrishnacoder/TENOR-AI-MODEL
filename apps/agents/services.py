@@ -355,7 +355,10 @@ class RunEngine:
             generation = self.backend.generate(
                 [
                     ChatMessage("system", system),
-                    ChatMessage("user", user + "\nYour previous reply was not valid JSON. Reply with the JSON object only."),
+                    ChatMessage(
+                        "user",
+                        user + '\nReturn {"final": "<answer>"} to answer directly, or a JSON object with a listed tool and its arguments.',
+                    ),
                 ],
                 max_tokens=settings.AI_MAX_TOKENS,
                 temperature=0.0,
