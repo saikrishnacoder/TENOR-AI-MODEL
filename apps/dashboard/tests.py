@@ -6,6 +6,7 @@ import os
 import sys
 from unittest.mock import patch
 
+from asgiref.testing import ApplicationCommunicator
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.exceptions import ImproperlyConfigured
@@ -72,6 +73,14 @@ class DeploymentTests(SimpleTestCase):
         self.assertContains(response, 'type="password"')
         self.assertNotContains(response, "Sign-in is unavailable")
 
+    async def test_asgi_rejects_websocket_connections(self):
+        from aiplatform.asgi import application
+
+        connection = ApplicationCommunicator(application, {"type": "websocket"})
+        await connection.send_input({"type": "websocket.connect"})
+        self.assertEqual(await connection.receive_output(), {"type": "websocket.close", "code": 1008})
+        await connection.wait()
+
 
 @override_settings(AI_EMBEDDING_BACKEND="hashing")
 class DashboardTests(TestCase):
@@ -82,6 +91,26 @@ class DashboardTests(TestCase):
         Dataset.objects.create(name="smoke-dataset")
         EvalSuite.objects.create(name="smoke-suite")
         ModelArtifact.objects.create(name="Smoke model", slug="smoke-model", parameter_count=500_000_000)
+
+    def test_dashboard_and_api_responses_are_private(self):
+        for path in ["/", "/settings/", "/api/runs/", "/api/memory/", "/api/knowledge/", "/api/datasets/"]:
+            with self.subTest(path=path):
+                response = self.client.get(path, HTTP_ACCEPT="application/json" if path.startswith("/api/") else "text/html")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("private", response["Cache-Control"])
+                self.assertIn("no-store", response["Cache-Control"])
+                self.assertNotIn("public", response["Cache-Control"])
+        page = self.client.get("/")
+        self.assertIn("frame-ancestors 'none'", page["Content-Security-Policy"])
+        self.assertIn("script-src 'self'", page["Content-Security-Policy-Report-Only"])
+
+    def test_active_run_page_uses_authenticated_event_polling(self):
+        run = Run.objects.get(created_by=self.user)
+        event = run.record_event("run_created")
+        response = self.client.get(f"/runs/{run.pk}/")
+        self.assertContains(response, f'data-events-url="/api/runs/{run.pk}/events/"')
+        self.assertContains(response, f'data-last-event-id="{event.pk}"')
+        self.assertContains(response, "run-events.js")
 
     def test_all_pages_render(self) -> None:
         for url in ["/", "/runs/", "/agents/", "/models/", "/knowledge/", "/memory/", "/training/", "/settings/"]:

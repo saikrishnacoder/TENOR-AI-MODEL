@@ -5,8 +5,8 @@ These notices cover browser files supplied with the Django administration
 site and the Django REST framework browsable API. Their respective licenses
 apply to the components listed below.
 
-01. Django 5.1.6 administration assets
-02. Django REST framework 3.17.2 browsable API assets
+01. Django 5.2.20 administration assets
+02. Django REST framework 3.18.3 browsable API assets
 03. jQuery 3.7.1 (admin and browsable API)
 04. jQuery Formset 1.1 in Django admin inlines
 05. Select2 4.0.13 (JavaScript and CSS)
@@ -25,10 +25,10 @@ apply to the components listed below.
 18. Google Code Prettify
 
 
-01. Django 5.1.6 administration assets
+01. Django 5.2.20 administration assets
 --------------------------------------
 
-https://github.com/django/django/blob/5.1.6/LICENSE
+https://github.com/django/django/blob/5.2.20/LICENSE
 
 Copyright (c) Django Software Foundation and individual contributors.
 All rights reserved.
@@ -59,10 +59,10 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-02. Django REST framework 3.17.2 browsable API assets
+02. Django REST framework 3.18.3 browsable API assets
 -----------------------------------------------------
 
-https://github.com/encode/django-rest-framework/blob/3.17.2/LICENSE.md
+https://github.com/encode/django-rest-framework/blob/3.18.3/LICENSE.md
 
 # License
 
@@ -127,7 +127,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 The Django adaptation credits Zain Memon, Jannis Leidel, Travis Swicegood and Julien Phalip.
 
-https://github.com/django/django/blob/5.1.6/django/contrib/admin/static/admin/js/inlines.js
+https://github.com/django/django/blob/5.2.20/django/contrib/admin/static/admin/js/inlines.js
 https://raw.githubusercontent.com/spdx/license-list-data/main/text/BSD-3-Clause.txt
 
 Copyright (c) 2009, Stanislaus Madueke
@@ -147,7 +147,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 05. Select2 4.0.13 (JavaScript and CSS)
 ---------------------------------------
 
-https://github.com/django/django/blob/5.1.6/django/contrib/admin/static/admin/js/vendor/select2/LICENSE.md
+https://github.com/django/django/blob/5.2.20/django/contrib/admin/static/admin/js/vendor/select2/LICENSE.md
 
 The MIT License (MIT)
 
@@ -271,7 +271,7 @@ the terms above.
 08. XRegExp 5.1.1
 -----------------
 
-https://github.com/django/django/blob/5.1.6/django/contrib/admin/static/admin/js/vendor/xregexp/LICENSE.txt
+https://github.com/django/django/blob/5.2.20/django/contrib/admin/static/admin/js/vendor/xregexp/LICENSE.txt
 
 The MIT License
 
@@ -410,7 +410,7 @@ SVG icons source: https://github.com/encharm/Font-Awesome-SVG-PNG
 Font-Awesome-SVG-PNG is licensed under the MIT license (see file license
 in current folder).
 
-https://github.com/django/django/blob/5.1.6/django/contrib/admin/static/admin/img/LICENSE
+https://github.com/django/django/blob/5.2.20/django/contrib/admin/static/admin/img/LICENSE
 
 The MIT License (MIT)
 

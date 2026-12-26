@@ -17,11 +17,12 @@ the canonical diagram and the boundary between Django and Mini.
 - **Plans** an objective into ordered steps with a local LLM, and falls back to a deterministic
   planner when the model output is not valid JSON.
 - **Executes** each step with policy-controlled tools: file read/write inside the run workspace,
-  read-only SQL, HTTP fetch, knowledge search, memory recall and a `finish` tool.
+  read-only SQL, knowledge search, memory recall and a `finish` tool.
   Shell and Python execution are disabled by default and unavailable in production.
   On a private development machine, `AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=true` with
   Django debug mode enables them with the worker account's filesystem and network access.
-  The Vercel dashboard offers tools backed by the database and approved HTTP sources.
+  The Vercel dashboard offers tools backed by the database. Outbound HTTP fetch is
+  available only in private Django debug mode, uses approved HTTPS hosts, and disallows redirects.
   File and SQLite tools require a persistent workspace and are available on self-hosted workers.
 - **Gates risky actions**: every tool has a policy (`auto`, `ask`, `deny`). `ask` persists the exact
   `ToolCall` as an `Approval`; the run pauses and resumes from that step in another process once a
@@ -85,7 +86,7 @@ connect it through a named tunnel; see [FREE_STUDENT_DEPLOYMENT.md](FREE_STUDENT
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | unset (SQLite at `data/db.sqlite3`) | PostgreSQL connection string |
-| `REDIS_URL` | unset (in-memory channel layer) | Redis for Channels and Celery |
+| `REDIS_URL` | unset (tasks run inline) | Redis broker and result backend for Celery |
 | `AI_DEFAULT_BACKEND` | `transformers` | `transformers`, `ollama`, `openai_compatible`, `fake`, `scripted` |
 | `AI_DEFAULT_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | HF repo or local path |
 | `AI_MODEL_DIR` | `data/models` | where local checkpoints live |

@@ -27,7 +27,7 @@ dependencies = [
   "pydantic>=2.7",
   "pydantic-settings>=2.4",
   "python-multipart>=0.0.9",
-  "pypdf>=5.0,<7",
+  "pypdf>=7.2,<8",
 ]
 dynamic = ["version"]
 

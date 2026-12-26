@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Run #{{ run.id }}{% endblock %}
 {% block content %}
 <div class="topbar">
@@ -83,7 +84,8 @@
   <div>
     <div class="card">
       <h2 style="font-size:var(--step-2)">Live timeline</h2>
-      <ul class="timeline" id="events">
+      <ul class="timeline" id="events"{% if poll_events %}
+          data-events-url="{% url 'run-events' run.id %}" data-last-event-id="{{ last_event_id }}"{% endif %}>
         {% for event in events %}
           <li>
             <div class="when">{{ event.created_at|date:"H:i:s" }}</div>
@@ -108,30 +110,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>
-(function () {
-  var statusEl = document.getElementById("run-status");
-  var list = document.getElementById("events");
-  var scheme = location.protocol === "https:" ? "wss" : "ws";
-  try {
-    var socket = new WebSocket(scheme + "://" + location.host + "/ws/runs/{{ run.id }}/");
-    socket.onmessage = function (message) {
-      var data = JSON.parse(message.data);
-      if (data.event_type === "connected") return;
-      var item = document.createElement("li");
-      var when = new Date().toLocaleTimeString();
-      item.innerHTML = '<div class="when">' + when + '</div><div class="mono small"></div><div class="hint"></div>';
-      item.querySelector(".mono").textContent = data.event_type;
-      item.querySelector(".hint").textContent = JSON.stringify(data.payload || {}).slice(0, 160);
-      list.appendChild(item);
-      if (["run_succeeded", "run_failed", "approval_required", "run_resumed"].indexOf(data.event_type) !== -1) {
-        setTimeout(function () { location.reload(); }, 700);
-      }
-    };
-  } catch (error) { /* polling fallback: reload shows the truth */ }
-  if (statusEl && ["running", "planning", "queued"].indexOf("{{ run.status }}") !== -1) {
-    setTimeout(function () { location.reload(); }, 15000);
-  }
-})();
-</script>
+{% if poll_events %}<script src="{% static 'js/run-events.js' %}" defer></script>{% endif %}
 {% endblock %}

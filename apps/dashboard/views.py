@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 from apps.agents.models import Agent, Approval, Run, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
+from apps.agents.tools import tool_enabled
 from apps.core.model_policy import inference_unavailable
 from apps.evaluation.models import EvalRun, EvalSuite
 from apps.evaluation.services import run_suite
@@ -101,13 +102,18 @@ def run_detail(request: HttpRequest, run_id: int) -> HttpResponse:
     runs = Run.objects.all() if request.user.is_staff else Run.objects.filter(created_by=request.user)
     run = get_object_or_404(runs, pk=run_id)
     steps = run.steps.prefetch_related("tool_calls").order_by("index")
+    events = list(reversed(run.events.order_by("-id")[:200]))
     return render(
         request,
         "dashboard/run_detail.html",
         {
             "run": run,
             "steps": steps,
-            "events": run.events.order_by("id")[:200],
+            "events": events,
+            "last_event_id": events[-1].pk if events else 0,
+            "poll_events": run.status in {
+                Run.Status.QUEUED, Run.Status.PLANNING, Run.Status.RUNNING, Run.Status.AWAITING_APPROVAL,
+            },
             "approvals": run.approvals.all(),
             "artifacts": run.artifacts.all(),
             "pending_approval": None if inference_unavailable() else run.approvals.filter(status=Approval.Status.PENDING).first(),
@@ -349,7 +355,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
                 "Hosted inference": "Unavailable" if inference_unavailable() else "Configured",
                 "Database": "PostgreSQL" if settings.DATABASE_URL else "SQLite (development)",
                 "Redis": "Configured" if settings.REDIS_URL else "Disabled",
-                "HTTP allowlist": ", ".join(settings.AI_HTTP_ALLOWLIST),
+                "Agent HTTP fetch": ", ".join(settings.AI_HTTP_ALLOWLIST) if tool_enabled("http_fetch") else "Disabled",
                 "Shell timeout (s)": settings.AI_SHELL_TIMEOUT,
                 "Step retries": settings.AI_STEP_MAX_RETRIES,
                 "Max steps per run": settings.AI_MAX_STEPS,

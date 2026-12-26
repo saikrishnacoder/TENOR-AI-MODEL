@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import sqlite3
 import unittest
 
@@ -90,9 +91,44 @@ class SandboxTests(SimpleTestCase):
         with self.assertRaises(ToolError):
             execute_tool("sql_query", {"query": "DELETE FROM sales"}, self.ctx)
 
+    @override_settings(DEBUG=True, ON_VERCEL=False, AI_HTTP_ALLOWLIST=["example.org"])
     def test_http_allowlist(self) -> None:
-        with self.assertRaises(ToolError):
+        with self.assertRaisesMessage(ToolError, "not in the allowlist"):
             execute_tool("http_fetch", {"url": "https://example.com/not-allowed"}, self.ctx)
+
+    def test_http_tool_is_disabled_in_hosted_and_nondebug_settings(self):
+        for debug, vercel in [(True, True), (False, False)]:
+            with self.subTest(debug=debug, vercel=vercel), override_settings(
+                DEBUG=debug, ON_VERCEL=vercel,
+            ), patch("apps.agents.tools.socket.getaddrinfo") as resolve:
+                self.assertEqual(tool_catalogue(["http_fetch"]), [])
+                with self.assertRaisesMessage(ToolError, "disabled"):
+                    execute_tool("http_fetch", {"url": "https://example.org"}, self.ctx)
+                resolve.assert_not_called()
+
+    @override_settings(DEBUG=True, ON_VERCEL=False, AI_HTTP_ALLOWLIST=["example.org"])
+    def test_private_debug_fetch_checks_addresses_and_disallows_redirects(self):
+        with (
+            patch("apps.agents.tools.socket.getaddrinfo") as resolve,
+            patch("apps.agents.tools.httpx.stream") as stream,
+        ):
+            resolve.return_value = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+            with self.assertRaisesMessage(ToolError, "public addresses"):
+                execute_tool("http_fetch", {"url": "https://example.org"}, self.ctx)
+            stream.assert_not_called()
+
+            resolve.return_value = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+            response = stream.return_value.__enter__.return_value
+            response.is_redirect = True
+            with self.assertRaisesMessage(ToolError, "redirects are disabled"):
+                execute_tool("http_fetch", {"url": "https://example.org"}, self.ctx)
+            self.assertFalse(stream.call_args.kwargs["follow_redirects"])
+
+            response.is_redirect = False
+            response.iter_raw.return_value = iter([b"approved content"])
+            result = execute_tool("http_fetch", {"url": "https://example.org"}, self.ctx)
+            self.assertTrue(result.ok)
+            self.assertEqual(result.output, "approved content")
 
     def test_catalogue_declares_policies(self) -> None:
         catalogue = {entry["name"]: entry for entry in tool_catalogue()}

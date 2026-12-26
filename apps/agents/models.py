@@ -185,7 +185,7 @@ class Artifact(TimeStampedModel):
 
 
 class RunEvent(TimeStampedModel):
-    """Timeline events streamed to the dashboard and websocket clients."""
+    """Persisted events read by the account-scoped run timeline."""
 
     run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="events")
     event_type = models.CharField(max_length=40, db_index=True)

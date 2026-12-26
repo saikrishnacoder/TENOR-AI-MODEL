@@ -11,8 +11,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -47,14 +45,7 @@ class EngineResult:
 
 
 def emit(run: Run, event_type: str, **payload) -> RunEvent:
-    event = RunEvent.objects.create(run=run, event_type=event_type, payload=payload)
-    try:
-        async_to_sync(get_channel_layer().group_send)(
-            f"run-{run.pk}", {"type": "run.event", "event_type": event_type, "payload": payload}
-        )
-    except Exception:  # channel layer is best-effort; the DB row is the truth
-        logger.debug("channel layer unavailable for run %s", run.pk)
-    return event
+    return run.record_event(event_type, **payload)
 
 
 def tool_context_for(run: Run, step: Step | None = None) -> ToolContext:
@@ -79,7 +70,6 @@ def tool_context_for(run: Run, step: Step | None = None) -> ToolContext:
         run_id=run.pk,
         workspace=workspace,
         timeout=settings.AI_SHELL_TIMEOUT,
-        allowlist=set(settings.AI_HTTP_ALLOWLIST) | {"127.0.0.1", "localhost"},
         search_knowledge=lambda query: knowledge.search(query, top_k=5, user=run.created_by),
         recall_memory=lambda query: memory.recall(query, limit=5, user=run.created_by),
         record_artifact=record_artifact,

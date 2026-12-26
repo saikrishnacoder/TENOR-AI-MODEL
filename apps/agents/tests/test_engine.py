@@ -122,8 +122,12 @@ class EngineTests(TestCase):
 
     @override_settings(DEBUG=False, ON_VERCEL=True, AI_ALLOW_LOCAL_SUBPROCESS_TOOLS=True)
     def test_saved_approval_cannot_enable_a_disabled_tool(self):
-        for tool in ("python", "shell"):
-            with self.subTest(tool=tool), patch("apps.agents.tools.subprocess.run") as launch:
+        for tool in ("python", "shell", "http_fetch"):
+            with (
+                self.subTest(tool=tool),
+                patch("apps.agents.tools.subprocess.run") as launch,
+                patch("apps.agents.tools.socket.getaddrinfo") as resolve,
+            ):
                 run = self.make_run()
                 step = Step.objects.create(run=run, index=1, title="Saved step", agent_slug="coding")
                 call = ToolCall.objects.create(step=step, tool=tool, args={}, status=ToolCall.Status.PENDING)
@@ -134,6 +138,7 @@ class EngineTests(TestCase):
                 self.assertEqual(call.status, ToolCall.Status.REJECTED)
                 self.assertIn("disabled", call.error)
                 launch.assert_not_called()
+                resolve.assert_not_called()
 
     def test_rejected_approval_makes_the_agent_choose_another_path(self) -> None:
         run = self.make_run("Explain the policy without writing files")

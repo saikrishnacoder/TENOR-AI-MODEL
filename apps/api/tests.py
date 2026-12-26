@@ -57,6 +57,27 @@ class ApiTests(TestCase):
         response = APIClient().get("/api/runs/")
         self.assertIn(response.status_code, (401, 403))
 
+    def test_run_event_polling_keeps_owner_scope_and_private_cache_headers(self):
+        run = Run.objects.create(
+            objective="Check the run timeline", backend="scripted", model="scripted", created_by=self.user,
+        )
+        first = run.record_event("run_created")
+        latest = run.record_event("plan_ready")
+        path = f"/api/runs/{run.pk}/events/"
+
+        self.assertEqual(APIClient().get(path).status_code, 401)
+        other_user = User.objects.create_user(username="other-operator")
+        other = APIClient()
+        other.force_authenticate(other_user)
+        self.assertEqual(other.get(path, {"after": first.pk}).status_code, 404)
+        response = self.client.get(path, {"after": first.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([event["id"] for event in response.json()], [latest.pk])
+        self.assertIn("private", response["Cache-Control"])
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(self.client.get(path, {"after": latest.pk}).json(), [])
+        self.assertEqual(self.client.get(path, {"after": "invalid"}).status_code, 400)
+
     def test_run_lifecycle_with_approval(self) -> None:
         backend = ScriptedBackend([
             plan_json(),

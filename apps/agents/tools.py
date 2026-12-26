@@ -12,20 +12,21 @@ runs; the orchestrator turns ``ask`` into a persisted Approval row and pauses.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import shlex
+import socket
 import sqlite3
 import subprocess
 import sys
 import time
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import httpx
 from django.conf import settings
 
 AUTO = "auto"
@@ -33,7 +34,6 @@ ASK = "ask"
 DENY = "deny"
 
 MAX_OUTPUT = 20_000
-SAFE_HOSTS_DEFAULT = {"127.0.0.1", "localhost"}
 WORKSPACE_TOOLS = {"read_file", "write_file", "list_files", "sql_query"}
 
 
@@ -46,7 +46,6 @@ class ToolContext:
     run_id: int
     workspace: Path
     timeout: int = 60
-    allowlist: set[str] = field(default_factory=lambda: set(SAFE_HOSTS_DEFAULT))
     search_knowledge: Callable[[str], list] | None = None
     recall_memory: Callable[[str], list] | None = None
     record_artifact: Callable[[str, Path], None] | None = None
@@ -297,15 +296,39 @@ def sql_query(ctx: ToolContext, query: str, database: str = "sandbox.sqlite3") -
 
 def http_fetch(ctx: ToolContext, url: str) -> ToolResult:
     def run() -> ToolResult:
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in {"http", "https"}:
-            raise ToolError("only http and https are allowed")
-        if parsed.hostname not in ctx.allowlist:
-            raise ToolError(f"host not in the allowlist: {parsed.hostname}")
-        request = urllib.request.Request(url, headers={"User-Agent": "autonomous-intelligence-platform/1.0"})
-        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - allowlisted
-            body = response.read(200_000).decode("utf-8", errors="replace")
-        return ToolResult(ok=True, output=_truncate(body))
+        require_tool_enabled("http_fetch")
+        try:
+            target = httpx.URL(url)
+        except httpx.InvalidURL as exc:
+            raise ToolError("invalid fetch URL") from exc
+        if target.scheme != "https" or target.userinfo or target.port not in {None, 443}:
+            raise ToolError("use an HTTPS URL on the standard port without credentials")
+        if target.host not in settings.AI_HTTP_ALLOWLIST:
+            raise ToolError("fetch host is not in the allowlist")
+        try:
+            records = socket.getaddrinfo(target.host, 443, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ToolError("fetch host could not be resolved") from exc
+        addresses = [ipaddress.ip_address(record[4][0]) for record in records]
+        if not addresses or any(not address.is_global or address.is_multicast for address in addresses):
+            raise ToolError("fetch host must resolve only to public addresses")
+
+        body = bytearray()
+        try:
+            with httpx.stream(
+                "GET", target, follow_redirects=False, trust_env=False, timeout=20,
+                headers={"Accept-Encoding": "identity"},
+            ) as response:
+                if response.is_redirect:
+                    raise ToolError("fetch redirects are disabled")
+                response.raise_for_status()
+                for chunk in response.iter_raw():
+                    body.extend(chunk[: MAX_OUTPUT - len(body)])
+                    if len(body) >= MAX_OUTPUT:
+                        break
+        except httpx.HTTPError as exc:
+            raise ToolError("fetch request failed") from exc
+        return ToolResult(ok=True, output=_truncate(body.decode("utf-8", errors="replace")))
 
     return _timed(run)
 
@@ -385,7 +408,7 @@ _TOOLS: dict[str, ToolSpec] = {
     ),
     "http_fetch": ToolSpec(
         "http_fetch",
-        "Fetch a URL from the allowlisted hosts only.",
+        "Fetch an HTTPS URL from an allowlisted public host without following redirects.",
         {"url": {"type": "string"}},
         ASK,
         http_fetch,
@@ -414,6 +437,8 @@ _TOOLS: dict[str, ToolSpec] = {
 }
 
 def tool_enabled(name: str) -> bool:
+    if name == "http_fetch":
+        return settings.DEBUG and not settings.ON_VERCEL
     if name in {"shell", "python"}:
         return settings.DEBUG and not settings.ON_VERCEL and settings.AI_ALLOW_LOCAL_SUBPROCESS_TOOLS
     if name in WORKSPACE_TOOLS and settings.ON_VERCEL:

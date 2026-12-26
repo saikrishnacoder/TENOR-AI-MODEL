@@ -21,7 +21,6 @@ AI_DEFAULT_BACKEND = "scripted"
 AI_STEP_MAX_RETRIES = 2
 AI_MAX_STEPS = 8
 CELERY_TASK_ALWAYS_EAGER = True
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},

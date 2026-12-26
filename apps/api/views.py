@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import connection
 from django.shortcuts import get_object_or_404
 from django.utils.cache import add_never_cache_headers
-from rest_framework import mixins, permissions, status, viewsets
+from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -119,8 +119,12 @@ class RunViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def events(self, request, pk=None):
         run = self.get_object()
-        events = RunEvent.objects.filter(run=run).order_by("id")[:500]
-        return Response(RunEventSerializer(events, many=True).data)
+        events = run.events.order_by("id")
+        cursor = request.query_params.get("after")
+        if cursor is not None:
+            after = serializers.IntegerField(min_value=0, max_value=2**63 - 1).run_validation(cursor)
+            events = events.filter(pk__gt=after)
+        return Response(RunEventSerializer(events[:500], many=True).data)
 
     @action(detail=True, methods=["get"])
     def steps(self, request, pk=None):

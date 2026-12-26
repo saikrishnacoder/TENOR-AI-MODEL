@@ -1,8 +1,7 @@
 # Web/API runtime only. Keep local model and training packages in requirements.txt.
-Django==5.1.6
-djangorestframework==3.17.2
-channels==4.2.2
-daphne==4.1.2
+Django==5.2.20
+djangorestframework==3.18.3
+daphne==4.2.3
 celery==5.5.3
 redis==6.4.0
 psycopg[binary]==3.2.12
@@ -11,4 +10,3 @@ numpy==2.3.5
 httpx==0.28.1
 PyYAML==6.0.3
 whitenoise==6.11.0
-channels-redis==4.3.0

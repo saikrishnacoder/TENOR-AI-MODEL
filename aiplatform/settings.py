@@ -55,7 +55,6 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework.authtoken",
-    "channels",
     "apps.core",
     "apps.registry",
     "apps.training",
@@ -70,6 +69,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "apps.core.response_security.dynamic_response_security",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -198,16 +198,6 @@ REST_FRAMEWORK = {
 }
 
 REDIS_URL = os.environ.get("REDIS_URL", "")
-if REDIS_URL:
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [REDIS_URL]},
-        }
-    }
-else:
-    CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
-
 CELERY_BROKER_URL = REDIS_URL or "memory://"
 CELERY_RESULT_BACKEND = REDIS_URL or "cache+memory://"
 CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", not bool(REDIS_URL))
@@ -230,7 +220,7 @@ AI_OLLAMA_URL = os.environ.get("AI_OLLAMA_URL", "http://127.0.0.1:11434")
 AI_OPENAI_COMPAT_URL = os.environ.get("AI_OPENAI_COMPAT_URL", "")  # llama.cpp / vLLM / any OpenAI server
 AI_OPENAI_COMPAT_KEY = os.environ.get("AI_OPENAI_COMPAT_KEY", "")
 AI_MAX_TOKENS = int(os.environ.get("AI_MAX_TOKENS", "1024"))
-AI_HTTP_ALLOWLIST = env_list("AI_HTTP_ALLOWLIST", "pypi.org,huggingface.co,127.0.0.1,localhost")
+AI_HTTP_ALLOWLIST = env_list("AI_HTTP_ALLOWLIST", "pypi.org,huggingface.co")
 AI_SHELL_TIMEOUT = int(os.environ.get("AI_SHELL_TIMEOUT", "60"))
 AI_STEP_MAX_RETRIES = int(os.environ.get("AI_STEP_MAX_RETRIES", "2"))
 AI_MAX_STEPS = int(os.environ.get("AI_MAX_STEPS", "12"))
