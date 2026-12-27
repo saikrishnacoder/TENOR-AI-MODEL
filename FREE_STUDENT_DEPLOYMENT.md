@@ -16,11 +16,18 @@ hostname such as `mini.example.com`. The GitHub Student Developer Pack also
 lists some first-year domains. Check renewal terms if you use a student domain.
 
 Without a domain, [ngrok's free plan](https://ngrok.com/docs/pricing-limits/free-plan-limits)
-assigns a fixed development hostname to your account. Sign in, configure the
-agent with your account token on the Mini host, and run
-`ngrok http http://127.0.0.1:8000`. Use the HTTPS hostname shown by ngrok and
-keep the agent running. Cloudflare Quick Tunnels are suitable for temporary
-tests and get a new address when restarted.
+assigns a fixed development hostname to your account. Sign in and configure
+the agent with your account token on the Mini host. From `mini-ai-model`,
+start the agent using the hostname assigned to your account:
+
+```powershell
+ngrok http http://127.0.0.1:8000 --url https://YOUR-HOST.ngrok-free.dev --traffic-policy-file .\scripts\ngrok-inference-policy.yml --inspect=false
+```
+
+The checked-in policy exposes only `GET /v1/models` and `POST /v1/chat/completions`.
+Mini requires its inference key for both routes. Studio and its administration
+routes are available only locally. Cloudflare Quick Tunnels get a new address
+when restarted.
 
 ## Start Mini privately
 
@@ -41,8 +48,15 @@ the initial key is copied to the clipboard so you can save it directly as the
 Vercel secret. Never add it to Git.
 
 `-RestartOnExit` relaunches Mini after a crash and backs off between rapid
-failures. To start it at Windows logon, run the same command from a Task
-Scheduler task under the Windows account that owns the encrypted key.
+failures. For unattended restarts while Windows is signed in, create separate
+Task Scheduler tasks for the Mini and ngrok commands. Run both at logon under
+the Windows account that owns the encrypted key and ngrok configuration. Use
+absolute paths for the Mini script and the ngrok policy file. Set each task to
+restart on failure, remove its execution time limit, and set its multiple
+instance policy to **Do not start a new instance**. Disable the battery stop
+condition if the computer should continue to serve chat while unplugged.
+When starting the tasks for the first time, stop any manually launched Mini
+and ngrok processes so the tasks can take over the port and tunnel hostname.
 
 If clipboard access failed, copy the protected credential to the clipboard
 from the same Windows account with:
@@ -70,7 +84,9 @@ AI_ENFORCE_MODEL_POLICY=1
 
 Use the tunnel's actual hostname. After redeploying, check that
 `/api/health/` reports `inference_status: ready`. Then sign in and submit a
-message in **Chat**. **Runs** still handles agent tasks. When the host sleeps
+message in **Chat**. Mini's own `/health` route is available on `127.0.0.1:8000`.
+Use the Vercel health route to check readiness from another computer. **Runs**
+still handles agent tasks. When the host sleeps
 or loses its connection, the health endpoint returns HTTP 503 and the Chat page
 reports unavailability. The dashboard and database can stay online.
 
