@@ -155,13 +155,14 @@ EMAIL_BACKEND = os.environ.get(
     "django.core.mail.backends.smtp.EmailBackend" if ON_VERCEL else "django.core.mail.backends.console.EmailBackend",
 )
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "").strip()
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465" if env_bool("EMAIL_USE_SSL", False) else "587"))
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-if EMAIL_HOST.lower() == "smtp.gmail.com":
-    EMAIL_HOST_PASSWORD = EMAIL_HOST_PASSWORD.replace(" ", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
 EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465" if EMAIL_USE_SSL else "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+gmail_smtp = EMAIL_HOST.casefold().rstrip(".") == "smtp.gmail.com"
+if gmail_smtp:
+    EMAIL_HOST_PASSWORD = "".join(EMAIL_HOST_PASSWORD.split())
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "TENOR AI <noreply@localhost>").strip()
 EMAIL_RECOVERY_ENABLED = bool(
@@ -170,6 +171,8 @@ EMAIL_RECOVERY_ENABLED = bool(
     and EMAIL_HOST_USER
     and EMAIL_HOST_PASSWORD
     and DEFAULT_FROM_EMAIL
+    and not (EMAIL_USE_TLS and EMAIL_USE_SSL)
+    and (not gmail_smtp or EMAIL_USE_TLS or EMAIL_USE_SSL)
 )
 PASSWORD_RESET_TIMEOUT = 60 * 60
 

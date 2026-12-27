@@ -1,11 +1,43 @@
 import io
 import json
+from smtplib import SMTPAuthenticationError
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from django.test import SimpleTestCase
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, override_settings
 
 from scripts.check_mini_health import check_health
+
+
+@override_settings(EMAIL_HOST="smtp.gmail.com", EMAIL_RECOVERY_ENABLED=True)
+class AccountEmailCheckTests(SimpleTestCase):
+    @patch("apps.core.management.commands.check_account_email.get_connection")
+    def test_checks_authentication_without_sending(self, connect):
+        backend = connect.return_value
+        backend.open.return_value = True
+        output = io.StringIO()
+
+        call_command("check_account_email", stdout=output)
+
+        connect.assert_called_once_with(fail_silently=False)
+        backend.open.assert_called_once_with()
+        backend.close.assert_called_once_with()
+        backend.send_messages.assert_not_called()
+        self.assertIn("SMTP authentication succeeded", output.getvalue())
+
+    @patch("apps.core.management.commands.check_account_email.get_connection")
+    def test_authentication_failure_reports_code_without_raw_provider_text(self, connect):
+        backend = connect.return_value
+        backend.open.side_effect = SMTPAuthenticationError(535, b"unredacted provider diagnostic")
+
+        with self.assertRaisesMessage(CommandError, "SMTP 535: authentication rejected") as error:
+            call_command("check_account_email")
+
+        self.assertNotIn("unredacted provider diagnostic", str(error.exception))
+        backend.close.assert_called_once_with()
+        backend.send_messages.assert_not_called()
 
 
 class MiniHealthTests(SimpleTestCase):

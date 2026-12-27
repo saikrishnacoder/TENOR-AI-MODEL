@@ -1,3 +1,4 @@
+from smtplib import SMTPAuthenticationError
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -107,6 +108,19 @@ class AccountCreationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Enter a valid email address.")
         self.assertFalse(User.objects.filter(username="new-operator").exists())
+
+    def test_rejected_smtp_signin_leaves_signup_pending_and_logs_only_the_code(self):
+        with (
+            patch("apps.dashboard.auth_views.send_mail", side_effect=SMTPAuthenticationError(535, b"private details")),
+            self.assertLogs("apps.dashboard.auth_views", level="ERROR") as messages,
+        ):
+            response = self.post_signup()
+
+        self.assertContains(response, "could not send the verification email", status_code=503)
+        self.assertNotContains(response, "private details", status_code=503)
+        self.assertIn("code 535", messages.output[0])
+        self.assertNotIn("private details", messages.output[0])
+        self.assertFalse(User.objects.get(username="new-operator").is_active)
 
     def test_replayed_verification_link_cannot_unlock_a_disabled_account(self):
         self.post_signup()

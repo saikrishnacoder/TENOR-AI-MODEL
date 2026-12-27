@@ -73,6 +73,31 @@ class DeploymentTests(SimpleTestCase):
         self.assertContains(response, 'type="password"')
         self.assertNotContains(response, "Sign-in is unavailable")
 
+    def test_gmail_app_password_strips_pasted_whitespace(self):
+        config = self.load_settings(
+            EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+            EMAIL_HOST="smtp.gmail.com",
+            EMAIL_HOST_USER="operator@example.com",
+            EMAIL_HOST_PASSWORD="abcd efgh\u00a0ijkl\t mnop\r\n",
+            EMAIL_USE_SSL="true",
+        )
+        self.assertTrue(config["EMAIL_RECOVERY_ENABLED"])
+        self.assertEqual(config["EMAIL_HOST_PASSWORD"], "abcdefghijklmnop")
+        self.assertEqual(config["EMAIL_PORT"], 465)
+
+    def test_gmail_requires_one_secure_smtp_mode(self):
+        for tls, ssl, enabled in [("false", "false", False), ("true", "true", False), ("true", "false", True)]:
+            with self.subTest(tls=tls, ssl=ssl):
+                config = self.load_settings(
+                    EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+                    EMAIL_HOST="smtp.gmail.com",
+                    EMAIL_HOST_USER="operator@example.com",
+                    EMAIL_HOST_PASSWORD="abcdefghijklmnop",
+                    EMAIL_USE_TLS=tls,
+                    EMAIL_USE_SSL=ssl,
+                )
+                self.assertEqual(config["EMAIL_RECOVERY_ENABLED"], enabled)
+
     async def test_asgi_rejects_websocket_connections(self):
         from aiplatform.asgi import application
 

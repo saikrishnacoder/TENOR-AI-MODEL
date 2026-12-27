@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+from smtplib import SMTPAuthenticationError
 
 from django import forms
 from django.conf import settings
@@ -70,6 +71,9 @@ def send_verification_email(request, user: User) -> bool:
             [user.email],
             fail_silently=False,
         ))
+    except SMTPAuthenticationError as exc:
+        logger.error("Account verification SMTP authentication rejected (code %d)", exc.smtp_code)
+        return False
     except Exception:
         logger.exception("Could not send email verification")
         return False
