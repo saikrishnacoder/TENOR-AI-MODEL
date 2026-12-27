@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Access restricted{% endblock %}
+{% block content %}
+<h1>Access restricted</h1>
+<p class="card">{{ exception|default:"Your account does not have access to this page." }}</p>
+<p><a href="{% url 'dashboard:overview' %}">Return to the dashboard</a></p>
+{% endblock %}

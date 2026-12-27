@@ -131,4 +131,46 @@ class DashboardTests(TestCase):
         self.assertIn("/accounts/login/", response["Location"])
 
     def test_regular_account_cannot_open_operator_evaluations(self) -> None:
-        self.assertEqual(self.client.get("/evals/").status_code, 302)
+        suite = EvalSuite.objects.get()
+        for method, path in [(self.client.get, "/evals/"), (self.client.post, f"/evals/{suite.pk}/run/")]:
+            self.assertContains(method(path), "Dashboard evaluations require a staff account.", status_code=403)
+        self.client.logout()
+        self.assertRedirects(self.client.get("/evals/"), "/accounts/login/?next=/evals/", fetch_redirect_response=False)
+
+    def test_model_catalog_keeps_row_headers_and_regular_accounts_read_only(self):
+        ModelArtifact.objects.create(
+            name="Reviewed example",
+            slug="reviewed-example",
+            hf_repo="Qwen/Qwen2.5-1.5B-Instruct",
+            license="apache-2.0",
+            license_url="https://example.com/license",
+            commercial_use=True,
+        )
+        page = self.client.get("/models/")
+        self.assertContains(page, 'role="region" aria-label="Model catalog" tabindex="0"')
+        self.assertContains(page, '<th scope="row">')
+        self.assertContains(page, 'aria-label="Apache 2.0 terms for Reviewed example"')
+        self.assertContains(page, 'href="#main-content"')
+        self.assertNotContains(page, "/api/models/reviewed-example/activate/")
+
+    @override_settings(AI_ENFORCE_MODEL_POLICY=True, AI_LOCAL_ONLY=False)
+    def test_staff_can_mark_a_reviewed_registry_default_and_open_evaluations(self):
+        staff = User.objects.create_user(username="staff-operator", is_staff=True)
+        self.client.force_login(staff)
+        ModelArtifact.objects.create(
+            name="Reviewed example", slug="reviewed-example", hf_repo="Qwen/Qwen2.5-1.5B-Instruct",
+            license="apache-2.0", commercial_use=True,
+        )
+        ModelArtifact.objects.create(
+            name="Unreviewed example", slug="unreviewed-example", hf_repo="example/unreviewed",
+            license="apache-2.0", commercial_use=True,
+        )
+        page = self.client.get("/models/")
+        self.assertContains(page, "/api/models/reviewed-example/activate/")
+        self.assertNotContains(page, "/api/models/unreviewed-example/activate/")
+        self.assertContains(self.client.get("/evals/"), "Staff accounts can run benchmark suites.")
+        with self.settings(AI_LOCAL_ONLY=True):
+            self.assertNotContains(self.client.get("/models/"), "/api/models/reviewed-example/activate/")
+            self.assertContains(self.client.get("/runs/"), "Start new tasks in Mini Studio")
+            self.assertContains(self.client.get("/training/"), "import your approved dataset into Mini Studio")
+            self.assertContains(self.client.get("/evals/"), "Run evaluations in Mini Studio on the model host.")

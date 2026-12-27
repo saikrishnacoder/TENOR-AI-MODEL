@@ -6,7 +6,7 @@
     <div class="kicker">Control room</div>
     <h1>Autonomous operations</h1>
   </div>
-  <div class="small mono">{% if local_only %}Local inference{% else %}{{ backend }}{% endif %} · {{ model_name }}</div>
+  <div class="small mono model-identifier">{% if local_only %}Local-only mode{% else %}Hosted model · {{ model_name }}{% endif %}</div>
 </div>
 
 <div class="grid stats">
@@ -23,11 +23,11 @@
     <div class="card">
       {% if local_only %}
       <h2>Chat on your Mini</h2>
-      <p class="muted">The model runs on your Mini. Open Studio on that computer to chat, run tasks or evaluate the model. This dashboard cannot send prompts to it.</p>
+      <p class="muted">Open Studio from the computer running Mini to chat, run tasks, or evaluate the model. You can still browse dashboard records here.</p>
       <a class="btn primary" href="http://127.0.0.1:8000/#/playground" target="_blank" rel="noopener noreferrer">Open local Studio</a>
       {% elif inference_unavailable %}
       <h2>Inference unavailable</h2>
-      <p class="muted">Check the configured model, service address and inference key before starting a run.</p>
+      <p class="muted">The deployment operator needs to reconnect Mini before chat and new runs can resume.</p>
       {% else %}
       <h2>Chat with Mini</h2>
       <p class="muted">Ask a question directly or start an agent run for a task that needs tools.</p>
@@ -99,9 +99,9 @@
           <span class="small mono">{{ model.params_label }} · {{ model.license }}</span>
         </div>
       {% empty %}
-        <p class="muted small">No models registered. Run <code>python manage.py seed_platform</code>.</p>
+        <p class="muted small">No models have been added to the registry.</p>
       {% endfor %}
-      <p class="hint" style="margin-top:var(--space-3)">Inference runs locally; switching backends is an environment setting, not a rewrite.</p>
+      <p class="small" style="margin-top:var(--space-3)"><a href="{% url 'dashboard:models' %}">Browse the model catalog</a></p>
     </div>
   </div>
 </div>

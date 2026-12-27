@@ -12,6 +12,9 @@
     </select>
   </form>
 </div>
+{% if local_only %}
+<p class="muted">Browse saved dashboard runs here. Start new tasks in Mini Studio on the computer running Mini.</p>
+{% endif %}
 <div class="card scroll-x">
   <table>
     <thead><tr><th>ID</th><th>Objective</th><th>Status</th><th>Steps</th><th>Tokens</th><th>Created</th></tr></thead>

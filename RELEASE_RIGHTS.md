@@ -1,5 +1,23 @@
 # Release rights checklist
 
+## Current licensing scope
+
+- **Django dashboard and root project.** The public repository has no
+  repository-wide licence grant for this code. Confirm contributor permissions
+  before choosing a licence or authorising redistribution. GitHub documents
+  the permissions that apply to public repositories. [GitHub licensing guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
+- **Mini releases.** The engine and Studio use Apache-2.0. The bundled evaluation
+  fixtures declare CC0-1.0 in their metadata. The Studio notices retain the
+  Lucide and Feather attributions and their separate terms. [Mini licence](mini-ai-model/src/mie/studio/assets/LICENSE.txt) · [Studio notices](mini-ai-model/src/mie/studio/assets/third-party-notices.txt) · [Evaluation fixtures](mini-ai-model/src/mie/resources/evaluation/datasets)
+- **Repository examples.** The Mini example documents and synthetic training
+  examples are in the source checkout. The published Mini archives and the
+  Vercel deployment exclude the example folder. Record the source and reuse
+  permission for any example you plan to redistribute separately. [Examples](mini-ai-model/examples) · [Mini package check](mini-ai-model/scripts/check_release.py) · [Vercel exclusions](.vercelignore)
+- **Model downloads.** The two downloadable Qwen2.5 GGUF entries declare
+  Apache-2.0 at the publisher. The Mini archives carry catalog metadata and
+  checksums. Redistributing the actual weights requires following the
+  publisher’s licence for the exact checkpoint. [Qwen 1.5B licence](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/LICENSE) · [Qwen 0.5B licence](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE)
+
 ## What ships
 
 | Release | Included | Separate review |

@@ -8,6 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f6a821'/><text x='16' y='22' font-family='monospace' font-size='16' text-anchor='middle' font-weight='700' fill='%231a1200'>AI</text></svg>">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to content</a>
 <div class="layout">
   <aside class="sidebar">
     <div class="brand">
@@ -40,7 +41,7 @@
       {% endif %}
     </div>
   </aside>
-  <main class="main">
+  <main class="main" id="main-content" tabindex="-1">
     {% if messages %}
       <ul class="messages">
         {% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}

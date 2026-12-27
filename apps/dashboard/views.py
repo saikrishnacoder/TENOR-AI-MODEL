@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.admin.views.decorators import staff_member_required
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,7 +13,7 @@ from apps.agents.models import Agent, Approval, Run, Step
 from apps.agents.services import decide_approval, short_term_memory_for
 from apps.agents.tasks import execute_run_task, resume_run_task
 from apps.agents.tools import tool_enabled
-from apps.core.model_policy import inference_unavailable
+from apps.core.model_policy import inference_unavailable, model_allowed, policy_enabled
 from apps.evaluation.models import EvalRun, EvalSuite
 from apps.evaluation.services import run_suite
 from apps.knowledge import services as knowledge
@@ -52,7 +52,6 @@ def overview(request: HttpRequest) -> HttpResponse:
                 **({} if request.user.is_staff else {"run__created_by": request.user}),
             )[:5],
             "models": ModelArtifact.objects.filter(is_active=True)[:4],
-            "backend": settings.AI_DEFAULT_BACKEND,
             "model_name": settings.AI_DEFAULT_MODEL,
             "inference_unavailable": inference_unavailable(),
             "local_only": settings.AI_LOCAL_ONLY,
@@ -70,7 +69,8 @@ def runs(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "dashboard/runs.html",
-        {"runs": queryset[:100], "status": status, "statuses": Run.Status.choices, "nav": "runs"},
+        {"runs": queryset[:100], "status": status, "statuses": Run.Status.choices, "nav": "runs",
+         "local_only": settings.AI_LOCAL_ONLY},
     )
 
 
@@ -154,10 +154,19 @@ def agents(request: HttpRequest) -> HttpResponse:
 
 @login_required
 def models(request: HttpRequest) -> HttpResponse:
+    catalog = list(ModelArtifact.objects.all())
+    registry_candidates = set()
+    if request.user.is_staff and not settings.AI_LOCAL_ONLY:
+        reviewed_models_only = policy_enabled()
+        registry_candidates = {
+            model.slug for model in catalog
+            if not model.is_default and not model.requires_license_review
+            and (not reviewed_models_only or model_allowed(model.hf_repo))
+        }
     return render(
         request,
         "dashboard/models.html",
-        {"models": ModelArtifact.objects.all(), "nav": "models",
+        {"models": catalog, "nav": "models", "registry_candidates": registry_candidates,
          "default_model": settings.AI_DEFAULT_MODEL, "local_only": settings.AI_LOCAL_ONLY},
     )
 
@@ -315,20 +324,26 @@ def training_create(request: HttpRequest) -> HttpResponse:
     return redirect("dashboard:training")
 
 
+def _can_access_evaluations(user) -> bool:
+    if user.is_active and user.is_staff:
+        return True
+    raise PermissionDenied("Dashboard evaluations require a staff account.")
+
+
 @login_required
-@staff_member_required(login_url="/accounts/login/")
+@user_passes_test(_can_access_evaluations)
 def eval_page(request: HttpRequest) -> HttpResponse:
     suites = EvalSuite.objects.prefetch_related("cases", "runs")
     return render(
         request,
         "dashboard/evals.html",
         {"suites": suites, "runs": EvalRun.objects.select_related("suite")[:20], "nav": "evals",
-         "inference_unavailable": inference_unavailable()},
+         "local_only": settings.AI_LOCAL_ONLY, "inference_unavailable": inference_unavailable()},
     )
 
 
 @login_required
-@staff_member_required(login_url="/accounts/login/")
+@user_passes_test(_can_access_evaluations)
 @require_POST
 def eval_run(request: HttpRequest, suite_id: int) -> HttpResponse:
     if inference_unavailable():
@@ -350,7 +365,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
             "local_only": settings.AI_LOCAL_ONLY,
             "config": {
                 "Inference backend": "Local Mini Studio only" if settings.AI_LOCAL_ONLY else settings.AI_DEFAULT_BACKEND,
-                "Model": settings.AI_DEFAULT_MODEL,
+                "Hosted model": "Local-only mode" if settings.AI_LOCAL_ONLY else settings.AI_DEFAULT_MODEL,
                 "Embeddings": settings.AI_EMBEDDING_BACKEND,
                 "Hosted inference": "Unavailable" if inference_unavailable() else "Configured",
                 "Database": "PostgreSQL" if settings.DATABASE_URL else "SQLite (development)",

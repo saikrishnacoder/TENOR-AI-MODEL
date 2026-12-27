@@ -15,14 +15,13 @@
   </table>
 </div>
 <div class="card">
+  <h2>Feature access</h2>
   {% if local_only %}
-  <h2 style="font-size:var(--step-2)">Local Studio</h2>
-  <p class="small muted">Use Mini Studio on the computer running the model to manage chat, training and evaluations. The dashboard cannot read its local sessions or change its model.</p>
+  <p>In local-only mode, open Mini Studio on the model host for chat, tasks, and evaluations. Dashboard records remain available here.</p>
   {% else %}
-  <h2 style="font-size:var(--step-2)">Backends</h2>
-  <p class="small muted">Set <code>AI_DEFAULT_BACKEND</code> to <code>transformers</code> (local weights), <code>ollama</code>, <code>openai_compatible</code> (llama.cpp or vLLM) or <code>scripted</code> (tests only, disabled outside DEBUG).</p>
-  <p class="small muted">Choose a reviewed model and verify the endpoint before enabling production inference.</p>
-  <p class="small muted">API tokens: create one with <code>python manage.py drf_create_token &lt;username&gt;</code> and send <code>Authorization: Token …</code>.</p>
+  <p>Dashboard chat and agent runs require a connection to Mini.</p>
   {% endif %}
+  <p>Mini Studio manages model downloads and loading. Studio keeps its own chats and lab records.</p>
+  <p>Staff can update the dashboard model registry and run hosted evaluations.</p>
 </div>
 {% endblock %}

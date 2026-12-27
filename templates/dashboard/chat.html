@@ -12,10 +12,10 @@
 </div>
 {% if unavailable %}
   {% if local_only %}
-  <p class="card" role="status">Chat runs in Studio on your Mini computer.</p>
+  <p class="card" role="status">This dashboard is in local-only mode. Open Studio from the computer running Mini to chat.</p>
   <a class="btn primary" href="http://127.0.0.1:8000/#/playground">Open local Studio</a>
   {% else %}
-  <p class="card" role="status">Hosted chat is unavailable. Check the inference configuration.</p>
+  <p class="card" role="status">Hosted chat is unavailable. The deployment operator needs to reconnect Mini.</p>
   {% endif %}
 {% endif %}
 {% for question, answer in turns %}
